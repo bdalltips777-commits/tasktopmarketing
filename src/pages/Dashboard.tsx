@@ -74,14 +74,8 @@ export default function Dashboard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-900 text-white">
-        <Loader2 className="w-10 h-10 animate-spin text-indigo-500 mb-2" />
-        <p className="text-sm font-medium text-slate-400">লোডিং হচ্ছে, অপেক্ষা করুন...</p>
-      </div>
-    );
-  }
+  // Remove the loader entirely and let settings load in the background
+  // if (loading) { ... }
 
   // Cards layout
   const cards = [

@@ -4,9 +4,10 @@ import { ArrowLeft, Loader2, Send } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import { sendTelegramMessage } from '../lib/telegram';
 
 export default function MicroJob() {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -63,6 +64,9 @@ export default function MicroJob() {
 
       if (error) throw new Error(error.message);
       
+      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> Micro Job\n👤 <b>User:</b> ${user?.email || profile.id}\n📝 <b>Job ID:</b> ${jobId}\n🔗 <b>Proof:</b> ${proofText}`;
+      sendTelegramMessage(message);
+
       alert('Proof submitted successfully! (প্রমাণ জমা দেওয়া হয়েছে)');
       form.reset();
       fetchJobs(); // refresh list to hide the submitted job

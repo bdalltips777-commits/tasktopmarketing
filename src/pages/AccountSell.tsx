@@ -4,6 +4,7 @@ import { ArrowLeft, Mail, Facebook, Instagram, Loader2, Info, Copy, CheckCircle2
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import { sendTelegramMessage } from '../lib/telegram';
 
 export default function AccountSell() {
   const { type } = useParams();
@@ -136,6 +137,14 @@ export default function AccountSell() {
       if (insertError) {
         throw new Error(insertError.message);
       }
+
+      let details = '';
+      if (isFb) details = formData.fbUid || formData.fbEmailPhone;
+      else if (isIg) details = formData.igUsername;
+      else details = formData.gmailAccount;
+      
+      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> ${submissionType.toUpperCase()} Account\n👤 <b>User:</b> ${user.email}\n📝 <b>Details:</b> ${details}\n💰 <b>Price:</b> ৳${price}`;
+      sendTelegramMessage(message);
 
       setSuccess(true);
       setFormData({ gmailAccount: '', gmailPassword: '', fbUid: '', fbEmailPhone: '', fbPassword: '', fb2FA: '', igUsername: '', igPassword: '', ig2FA: '' });

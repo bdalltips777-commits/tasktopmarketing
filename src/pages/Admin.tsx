@@ -40,6 +40,7 @@ export default function Admin() {
   const [submissionsTab, setSubmissionsTab] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
   const [submissionSearchQuery, setSubmissionSearchQuery] = useState('');
   const [submissionFilterCategory, setSubmissionFilterCategory] = useState('All');
+  const [copiedEmails, setCopiedEmails] = useState(false);
   const [withdrawalsTab, setWithdrawalsTab] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
   const [newJob, setNewJob] = useState({ title: '', description: '', reward_amount: '' });
   const [dailyJobs, setDailyJobs] = useState<any[]>([]);
@@ -482,6 +483,47 @@ export default function Admin() {
 
       setSubmissions(prev => prev.map(s => s.id === submission.id ? { ...s, status: 'Rejected' } : s));
       showToast('Submission rejected successfully!', 'success');
+
+      // Auto-Ban Logic
+      try {
+        const getCounts = async (table: string) => {
+          const { data } = await supabase
+            .from(table)
+            .select('status')
+            .eq('user_id', submission.user_id)
+            .in('status', ['Approved', 'Rejected']);
+          return data || [];
+        };
+
+        const [s1, s2, s3] = await Promise.all([
+          getCounts('submissions'),
+          getCounts('micro_job_submissions'),
+          getCounts('daily_job_submissions')
+        ]);
+
+        const allUserSubs = [...s1, ...s2, ...s3];
+        const approvedCount = allUserSubs.filter(s => s.status === 'Approved').length;
+        const rejectedCount = allUserSubs.filter(s => s.status === 'Rejected').length;
+        const totalReviewed = approvedCount + rejectedCount;
+
+        if (totalReviewed >= 5) {
+          const successRate = (approvedCount / totalReviewed) * 100;
+          if (successRate < 33.33) {
+            const { error: banError } = await supabase
+              .from('profiles')
+              .update({ is_blocked: true })
+              .eq('id', submission.user_id);
+
+            if (!banError) {
+              showToast('User has been auto-banned due to a success rate below 33%.', 'error');
+            } else {
+              console.error("Auto-ban failed:", banError);
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Auto-ban error:", err);
+      }
     } catch (e: any) {
       console.error('Error rejecting submission:', e.message);
       showToast('Error rejecting submission: ' + e.message, 'error');
@@ -644,6 +686,7 @@ export default function Admin() {
     }
   };
 
+
   if (loading) {
 
 
@@ -656,6 +699,9 @@ export default function Admin() {
   }
 
   const pendingSubmissionsCount = submissions.filter(s => s.status === 'Pending').length;
+
+
+
     const filteredSubmissions = submissions
     .filter(s => s.status === submissionsTab)
     .filter(s => {
@@ -676,6 +722,29 @@ export default function Admin() {
       }
       return true;
     });
+
+  const handleCopyEmails = () => {
+    const emailsToCopy = filteredSubmissions.map(sub => {
+      let emailStr = '';
+      try {
+        const parsed = typeof sub.credentials_json === 'string' ? JSON.parse(sub.credentials_json) : sub.credentials_json;
+        if (parsed.email) emailStr = parsed.email;
+        else if (parsed.emailPhone) emailStr = parsed.emailPhone;
+        else if (parsed.identifier) emailStr = parsed.identifier;
+      } catch (e) {
+        // Ignored
+      }
+      return emailStr;
+    }).filter(e => e).join('\n');
+    
+    if (emailsToCopy) {
+      navigator.clipboard.writeText(emailsToCopy);
+      setCopiedEmails(true);
+      setTimeout(() => setCopiedEmails(false), 2000);
+    } else {
+      showToast('No emails found to copy', 'error');
+    }
+  };
 
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
 
@@ -942,6 +1011,15 @@ export default function Admin() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="w-full md:w-auto flex flex-col justify-end">
+                <button
+                  onClick={handleCopyEmails}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2 text-sm h-[42px] mt-2 md:mt-0"
+                >
+                  <Copy className="w-4 h-4" />
+                  {copiedEmails ? 'Copied! (কপি হয়েছে)' : 'Copy All Emails (এক ক্লিকে সব জিমেইল কপি করুন)'}
+                </button>
               </div>
             </div>
             {filteredSubmissions.length === 0 ? (

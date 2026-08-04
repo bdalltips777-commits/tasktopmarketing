@@ -217,29 +217,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    let mounted = true;
+
     // Check initial session
     const initSession = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const { data: { session }, error } = await supabase.auth.getSession();
+        
+        if (error) {
+          console.error('Get session error:', error);
+          throw error;
+        }
+
         if (session?.user) {
+          setUser(session.user);
+          if (mounted) setLoading(false); // IMMEDIATELY set loading to false after checking session
+
           const p = await fetchProfileData(session.user.id);
-          if (p && !p.isBlocked) {
-            setUser(session.user);
-            setProfile(p);
-          } else {
-            await supabase.auth.signOut();
-            setUser(null);
-            setProfile(null);
+          if (mounted) {
+            if (p && !p.isBlocked) {
+              setProfile(p);
+            } else {
+              await supabase.auth.signOut();
+              setUser(null);
+              setProfile(null);
+            }
           }
         } else {
-          setUser(null);
-          setProfile(null);
+          if (mounted) {
+            setUser(null);
+            setProfile(null);
+            setLoading(false); // IMMEDIATELY set loading to false after checking session
+          }
         }
       } catch (err: any) {
         console.error('Session initialization error:', err);
-        setAuthError(err.message || 'Authentication error');
-      } finally {
-        setLoading(false);
+        if (mounted) {
+          setAuthError(err.message || 'Authentication error');
+          setLoading(false);
+        }
       }
     };
 
@@ -247,25 +263,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      setAuthError(null);
-      if (session?.user) {
-        const p = await fetchProfileData(session.user.id);
-        if (p && !p.isBlocked) {
+      if (!mounted) return;
+      
+      try {
+        setAuthError(null);
+        if (session?.user) {
           setUser(session.user);
-          setProfile(p);
+          if (mounted) setLoading(false); // IMMEDIATELY set loading to false
+          
+          const p = await fetchProfileData(session.user.id);
+          if (mounted) {
+            if (p && !p.isBlocked) {
+              setProfile(p);
+            } else {
+              await supabase.auth.signOut();
+              setUser(null);
+              setProfile(null);
+            }
+          }
         } else {
-          await supabase.auth.signOut();
-          setUser(null);
-          setProfile(null);
+          if (mounted) {
+            setUser(null);
+            setProfile(null);
+            setLoading(false);
+          }
         }
-      } else {
-        setUser(null);
-        setProfile(null);
+      } catch (err: any) {
+        console.error('Auth state change error:', err);
+        if (mounted) setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => {
+      mounted = false;
       subscription.unsubscribe();
     };
   }, []);

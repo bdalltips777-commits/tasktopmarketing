@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2, CheckCircle2, Info } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import { sendTelegramMessage } from '../lib/telegram';
 
 export function getWithdrawalFee(amount: number): number {
   const feeMap: Record<number, number> = {
@@ -129,6 +130,9 @@ export default function Withdraw() {
           throw new Error(insertError.message);
         }
       }
+      
+      const message = `💰 <b>New Withdrawal Request!</b>\n👤 <b>User:</b> ${user.email}\n💵 <b>Amount:</b> ${withdrawAmount} BDT\n🏦 <b>Method:</b> ${paymentMethod} (${accountNumber})`;
+      sendTelegramMessage(message);
       
       setSuccess(true);
       await refreshProfile();
