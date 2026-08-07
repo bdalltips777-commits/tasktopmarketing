@@ -42,11 +42,12 @@ export default function Admin() {
   const [submissionFilterCategory, setSubmissionFilterCategory] = useState('All');
   const [copiedEmails, setCopiedEmails] = useState(false);
   const [withdrawalsTab, setWithdrawalsTab] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
-  const [newJob, setNewJob] = useState({ title: '', description: '', reward_amount: '' });
+  const [newJob, setNewJob] = useState({ title: '', description: '', reward_amount: '', require_screenshot: false });
   const [dailyJobs, setDailyJobs] = useState<any[]>([]);
-  const [newDailyJob, setNewDailyJob] = useState({ title: '', description: '', reward_amount: '' });
+  const [newDailyJob, setNewDailyJob] = useState({ title: '', description: '', reward_amount: '', require_screenshot: false });
   const [giftCodes, setGiftCodes] = useState<any[]>([]);
   const [newGiftCode, setNewGiftCode] = useState({ code: '', reward_amount: '', max_uses: '1' });
+  const [selectedImageModal, setSelectedImageModal] = useState<string | null>(null);
 
   // User Management extra states
   const [userSearchQuery, setUserSearchQuery] = useState('');
@@ -111,17 +112,35 @@ export default function Admin() {
         .order('created_at', { ascending: false });
       
       if (microSubData) {
-        allSubmissions.push(...microSubData.map((sub: any) => ({
-          id: sub.id,
-          user_id: sub.user_id,
-          type: 'microjob',
-          credentials_json: JSON.stringify({ proof: sub.proof_text, job_title: sub.micro_jobs?.title }),
-          price_at_submission: sub.micro_jobs?.reward_amount || 0,
-          status: sub.status,
-          created_at: sub.created_at,
-          profiles: sub.profiles,
-          table_source: 'micro_job_submissions'
-        })));
+        allSubmissions.push(...microSubData.map((sub: any) => {
+          let rawProof = sub.proof_text || '';
+          let cleanProof = rawProof.split('[Screenshot Data:')[0].split('[Screenshot Proof:')[0].trim();
+          let proofImage = sub.proof_image || null;
+
+          if (!proofImage && (rawProof.includes('[Screenshot Data:') || rawProof.includes('[Screenshot Proof:'))) {
+            const tag = rawProof.includes('[Screenshot Data:') ? '[Screenshot Data:' : '[Screenshot Proof:';
+            const parts = rawProof.split(tag);
+            if (parts[1]) {
+              proofImage = parts[1].replace(']', '').trim();
+            }
+          }
+
+          if (sub.status === 'Approved' || sub.status === 'Rejected') {
+            proofImage = null;
+          }
+
+          return {
+            id: sub.id,
+            user_id: sub.user_id,
+            type: 'microjob',
+            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.micro_jobs?.title }),
+            price_at_submission: sub.micro_jobs?.reward_amount || 0,
+            status: sub.status,
+            created_at: sub.created_at,
+            profiles: sub.profiles,
+            table_source: 'micro_job_submissions'
+          };
+        }));
       }
 
       const { data: dailySubData } = await supabase
@@ -130,17 +149,35 @@ export default function Admin() {
         .order('created_at', { ascending: false });
       
       if (dailySubData) {
-        allSubmissions.push(...dailySubData.map((sub: any) => ({
-          id: sub.id,
-          user_id: sub.user_id,
-          type: 'dailyjob',
-          credentials_json: JSON.stringify({ proof: sub.proof_text, job_title: sub.daily_jobs?.title }),
-          price_at_submission: sub.daily_jobs?.reward_amount || 0,
-          status: sub.status,
-          created_at: sub.created_at,
-          profiles: sub.profiles,
-          table_source: 'daily_job_submissions'
-        })));
+        allSubmissions.push(...dailySubData.map((sub: any) => {
+          let rawProof = sub.proof_text || '';
+          let cleanProof = rawProof.split('[Screenshot Data:')[0].split('[Screenshot Proof:')[0].trim();
+          let proofImage = sub.proof_image || null;
+
+          if (!proofImage && (rawProof.includes('[Screenshot Data:') || rawProof.includes('[Screenshot Proof:'))) {
+            const tag = rawProof.includes('[Screenshot Data:') ? '[Screenshot Data:' : '[Screenshot Proof:';
+            const parts = rawProof.split(tag);
+            if (parts[1]) {
+              proofImage = parts[1].replace(']', '').trim();
+            }
+          }
+
+          if (sub.status === 'Approved' || sub.status === 'Rejected') {
+            proofImage = null;
+          }
+
+          return {
+            id: sub.id,
+            user_id: sub.user_id,
+            type: 'dailyjob',
+            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.daily_jobs?.title }),
+            price_at_submission: sub.daily_jobs?.reward_amount || 0,
+            status: sub.status,
+            created_at: sub.created_at,
+            profiles: sub.profiles,
+            table_source: 'daily_job_submissions'
+          };
+        }));
       }
 
       const mappedSubs = allSubmissions.map((sub: any) => ({
@@ -340,6 +377,11 @@ export default function Admin() {
         if (rpcError) throw new Error(rpcError.message);
         if (!approved) throw new Error('Submission could not be approved. It may have already been processed.');
       } else {
+        const { data: checkSub } = await supabase.from(submission.table_source).select('status').eq('id', submission.id).single();
+        if (checkSub?.status !== 'Pending') {
+          throw new Error('This submission was already processed or is no longer pending.');
+        }
+
         const { data: userProfile, error: profileError } = await supabase.from('profiles').select('wallet_balance').eq('id', submission.user_id).single();
         if (profileError) throw profileError;
 
@@ -347,8 +389,24 @@ export default function Admin() {
         const { error: balanceError } = await supabase.from('profiles').update({ wallet_balance: newBalance }).eq('id', submission.user_id);
         if (balanceError) throw balanceError;
 
-        const { error: subError } = await supabase.from(submission.table_source).update({ status: 'Approved' }).eq('id', submission.id);
-        if (subError) throw subError;
+          if (submission.table_source === 'micro_job_submissions' || submission.table_source === 'daily_job_submissions') {
+          // Update status to Approved AND delete proof_image immediately from DB
+          let { error: subError } = await supabase
+            .from(submission.table_source)
+            .update({ status: 'Approved', proof_image: '[One Screenshot]' })
+            .eq('id', submission.id)
+            .eq('status', 'Pending');
+          
+          if (subError && subError.message.includes('proof_image')) {
+            const { error: fbErr } = await supabase.from(submission.table_source).update({ status: 'Approved' }).eq('id', submission.id).eq('status', 'Pending');
+            if (fbErr) throw fbErr;
+          } else if (subError) {
+            throw subError;
+          }
+        } else {
+          const { error: subError } = await supabase.from(submission.table_source).update({ status: 'Approved' }).eq('id', submission.id).eq('status', 'Pending');
+          if (subError) throw subError;
+        }
       }
 
       // Fetch strict referral bonus amount from global settings
@@ -415,7 +473,18 @@ export default function Admin() {
         }
       }
 
-      setSubmissions(prev => prev.map(s => s.id === submission.id ? { ...s, status: 'Approved' } : s));
+      setSubmissions(prev => prev.map(s => {
+        if (s.id === submission.id) {
+          let creds = {};
+          try { creds = JSON.parse(s.credentials_json || '{}'); } catch(e){}
+          return {
+            ...s,
+            status: 'Approved',
+            credentials_json: JSON.stringify({ ...creds, proof_image: '[One Screenshot]' })
+          };
+        }
+        return s;
+      }));
       showToast('Submission approved successfully!', 'success');
     } catch (e: any) {
       console.error('Error approving submission:', e.message);
@@ -428,12 +497,33 @@ export default function Admin() {
   const handleRejectSubmission = async (submission: any) => {
     setActioningId(submission.id);
     try {
-      const { error } = await supabase
-        .from(submission.table_source || 'submissions')
-        .update({ status: 'Rejected' })
-        .eq('id', submission.id);
+      if (submission.table_source === 'micro_job_submissions' || submission.table_source === 'daily_job_submissions') {
+        const { data: checkSub } = await supabase.from(submission.table_source).select('status').eq('id', submission.id).single();
+        if (checkSub?.status !== 'Pending') {
+          throw new Error('This submission was already processed or is no longer pending.');
+        }
 
-      if (error) throw new Error(error.message);
+        let { error } = await supabase
+          .from(submission.table_source)
+          .update({ status: 'Rejected', proof_image: '[One Screenshot]' })
+          .eq('id', submission.id)
+          .eq('status', 'Pending');
+
+        if (error && error.message.includes('proof_image')) {
+          const { error: fbErr } = await supabase.from(submission.table_source).update({ status: 'Rejected' }).eq('id', submission.id).eq('status', 'Pending');
+          if (fbErr) throw fbErr;
+        } else if (error) {
+          throw error;
+        }
+      } else {
+        const { error } = await supabase
+          .from(submission.table_source || 'submissions')
+          .update({ status: 'Rejected' })
+          .eq('id', submission.id)
+          .eq('status', 'Pending');
+
+        if (error) throw new Error(error.message);
+      }
 
       // One-Chance Referral Trigger Direct - Expire
       let pendingReferral = null;
@@ -481,7 +571,18 @@ export default function Admin() {
         }
       }
 
-      setSubmissions(prev => prev.map(s => s.id === submission.id ? { ...s, status: 'Rejected' } : s));
+      setSubmissions(prev => prev.map(s => {
+        if (s.id === submission.id) {
+          let creds = {};
+          try { creds = JSON.parse(s.credentials_json || '{}'); } catch(e){}
+          return {
+            ...s,
+            status: 'Rejected',
+            credentials_json: JSON.stringify({ ...creds, proof_image: '[One Screenshot]' })
+          };
+        }
+        return s;
+      }));
       showToast('Submission rejected successfully!', 'success');
 
       // Auto-Ban Logic
@@ -997,7 +1098,7 @@ export default function Admin() {
               <div className="w-full md:w-64">
                 <label className="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Category Filter</label>
                 <div className="flex flex-wrap gap-1.5">
-                  {['All', 'Gmail', 'Facebook', 'Instagram', 'Microjob'].map(cat => (
+                  {['All', 'Gmail', 'Facebook', 'Instagram', 'Microjob', 'Dailyjob'].map(cat => (
                     <button
                       key={cat}
                       onClick={() => setSubmissionFilterCategory(cat)}
@@ -1007,7 +1108,7 @@ export default function Admin() {
                           : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-300'
                       }`}
                     >
-                      {cat}
+                      {cat === 'Dailyjob' ? 'Daily Job' : cat}
                     </button>
                   ))}
                 </div>
@@ -1086,15 +1187,48 @@ export default function Admin() {
                             <p className="flex items-center gap-2"><span className="text-indigo-400">Number/Email:</span> {parsedCreds.identifier || parsedCreds.fbUid} <Copy className="w-3 h-3 cursor-pointer hover:text-white" onClick={() => navigator.clipboard.writeText(parsedCreds.identifier || parsedCreds.fbUid)} /></p>
                           )}
                           <p className="flex items-center gap-2"><span className="text-indigo-400">Password:</span> {parsedCreds.password || parsedCreds.fbPassword} <Copy className="w-3 h-3 cursor-pointer hover:text-white" onClick={() => navigator.clipboard.writeText(parsedCreds.password || parsedCreds.fbPassword)} /></p>
-                          {(parsedCreds.twoFAKey || parsedCreds.fb2FA) && <p className="flex items-center gap-2"><span className="text-indigo-400">2FA Key:</span> {parsedCreds.twoFAKey || parsedCreds.fb2FA} <Copy className="w-3 h-3 cursor-pointer hover:text-white" onClick={() => navigator.clipboard.writeText(parsedCreds.twoFAKey || parsedCreds.fb2FA)} /></p>}
+                          {(parsedCreds.cookies || parsedCreds.twoFAKey || parsedCreds.fb2FA) && <p className="flex items-center gap-2"><span className="text-indigo-400">{parsedCreds.cookies ? 'Cookies' : '2FA Key'}:</span> <span className="truncate max-w-[200px]">{parsedCreds.cookies || parsedCreds.twoFAKey || parsedCreds.fb2FA}</span> <Copy className="w-3 h-3 cursor-pointer hover:text-white" onClick={() => navigator.clipboard.writeText(parsedCreds.cookies || parsedCreds.twoFAKey || parsedCreds.fb2FA)} /></p>}
                           <p><span className="text-indigo-400">Profile Link:</span> {parsedCreds.profileLink || `https://facebook.com/profile.php?id=${parsedCreds.fbUid || parsedCreds.identifier}`}</p>
                         </div>
                       )}
                       
                       {(sub.type === 'microjob' || sub.type === 'dailyjob') && parsedCreds && (
-                        <div className="space-y-1">
-                          <p className="flex items-center gap-2"><span className="text-indigo-400">Title:</span> {parsedCreds.job_title}</p>
-                          <p className="flex items-center gap-2"><span className="text-indigo-400">Proof:</span> {parsedCreds.proof}</p>
+                        <div className="space-y-3 font-sans">
+                          <p className="text-xs text-slate-200">
+                            <span className="text-indigo-400 font-bold">Job Title:</span> {parsedCreds.job_title || 'N/A'}
+                          </p>
+                          <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800 space-y-1">
+                            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Text proof (টেক্সট প্রুফ):</p>
+                            <p className="text-xs font-mono text-emerald-400 break-words">{parsedCreds.proof || 'N/A'}</p>
+                          </div>
+                          
+                          {parsedCreds.proof_image ? (
+                            <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800 space-y-2">
+                              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Screenshot proof (স্ক্রিনশট প্রুফ):</p>
+                              {String(parsedCreds.proof_image).startsWith('data:image') || String(parsedCreds.proof_image).startsWith('http') ? (
+                                <div 
+                                  className="relative inline-block group cursor-pointer overflow-hidden rounded-xl border border-slate-700 hover:border-indigo-500 transition shadow-lg"
+                                  onClick={() => setSelectedImageModal(parsedCreds.proof_image)}
+                                >
+                                  <img 
+                                    src={parsedCreds.proof_image} 
+                                    alt="Screenshot Proof" 
+                                    className="max-h-44 object-cover rounded-xl" 
+                                  />
+                                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[11px] font-bold">
+                                    🔍 বড় করে দেখতে ক্লিক করুন
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="text-emerald-400 text-xs font-mono">{parsedCreds.proof_image}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="bg-slate-900/50 p-2.5 rounded-xl border border-slate-800/50">
+                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Screenshot proof (স্ক্রিনশট প্রুফ):</p>
+                              <p className="text-xs text-slate-600 italic">কোনো স্ক্রিনশট নাই (বা প্রক্রিয়াকরণের পর মুছে ফেলা হয়েছে)</p>
+                            </div>
+                          )}
                         </div>
                       )}
                       {sub.type === 'instagram' && (
@@ -1384,11 +1518,21 @@ export default function Admin() {
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  const { data, error } = await supabase.from('micro_jobs').insert([{ ...newJob, reward_amount: Number(newJob.reward_amount) }]).select();
+                  let payload: any = { ...newJob, reward_amount: Number(newJob.reward_amount), status: true };
+                  let { data, error } = await supabase.from('micro_jobs').insert([payload]).select();
+                  
+                  if (error && (error.message.includes('require_screenshot') || error.message.includes('status') || error.message.includes('schema cache'))) {
+                    delete payload.require_screenshot;
+                    delete payload.status;
+                    const res = await supabase.from('micro_jobs').insert([payload]).select();
+                    data = res.data;
+                    error = res.error;
+                  }
+
                   if (error) throw error;
                   if (data) {
                     setMicroJobs([data[0], ...microJobs]);
-                    setNewJob({ title: '', description: '', reward_amount: '' });
+                    setNewJob({ title: '', description: '', reward_amount: '', require_screenshot: false });
                     showToast('Micro Job created successfully!', 'success');
                   }
                 } catch (err: any) {
@@ -1407,6 +1551,18 @@ export default function Admin() {
                   <label className="block text-xs font-bold text-slate-400 mb-1">Reward Amount (৳)</label>
                   <input required value={newJob.reward_amount} onChange={e => setNewJob({...newJob, reward_amount: e.target.value})} type="number" step="0.01" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="0.00" />
                 </div>
+                <div className="flex items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  <input
+                    type="checkbox"
+                    id="require_screenshot_micro"
+                    checked={newJob.require_screenshot}
+                    onChange={e => setNewJob({...newJob, require_screenshot: e.target.checked})}
+                    className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
+                  />
+                  <label htmlFor="require_screenshot_micro" className="text-xs font-bold text-slate-300 cursor-pointer flex-1">
+                    Require Screenshot Upload? (ইউজারকে কাজের প্রমাণ হিসেবে স্ক্রিনশট দিতেই হবে)
+                  </label>
+                </div>
                 <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition">Create Micro Job</button>
               </form>
             </div>
@@ -1419,7 +1575,14 @@ export default function Admin() {
                 microJobs.map((job) => (
                   <div key={job.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
                     <div>
-                      <h4 className="font-bold text-slate-200">{job.title}</h4>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-bold text-slate-200">{job.title}</h4>
+                        {job.require_screenshot ? (
+                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">📸 Screenshot Required</span>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-slate-800 text-slate-400">📝 Text Proof</span>
+                        )}
+                      </div>
                       <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
                       <div className="flex items-center gap-3 mt-3">
                         <span className="text-sm font-black text-emerald-400">৳{job.reward_amount}</span>
@@ -1430,10 +1593,16 @@ export default function Admin() {
                       <button 
                         onClick={async () => {
                           try {
-                            const { error } = await supabase.from('micro_jobs').update({ status: !job.status }).eq('id', job.id);
-                            if (error) throw error;
-                            setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: !job.status } : j));
-                            showToast(`Micro Job is now ${!job.status ? 'Active' : 'Inactive'}!`, 'success');
+                            const currentStatus = job.status !== false;
+                            const nextStatus = !currentStatus;
+                            const { error } = await supabase.from('micro_jobs').update({ status: nextStatus }).eq('id', job.id);
+                            if (error) {
+                              setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
+                              showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}! (Please run SUPABASE_DAILY_JOBS.sql in Supabase SQL Editor)`, 'success');
+                              return;
+                            }
+                            setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
+                            showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}!`, 'success');
                           } catch (err: any) {
                             showToast('Error toggling status: ' + err.message, 'error');
                           }
@@ -1477,11 +1646,21 @@ export default function Admin() {
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  const { data, error } = await supabase.from('daily_jobs').insert([{ ...newDailyJob, reward_amount: Number(newDailyJob.reward_amount) }]).select();
+                  let payload: any = { ...newDailyJob, reward_amount: Number(newDailyJob.reward_amount), status: true };
+                  let { data, error } = await supabase.from('daily_jobs').insert([payload]).select();
+                  
+                  if (error && (error.message.includes('require_screenshot') || error.message.includes('status') || error.message.includes('schema cache'))) {
+                    delete payload.require_screenshot;
+                    delete payload.status;
+                    const res = await supabase.from('daily_jobs').insert([payload]).select();
+                    data = res.data;
+                    error = res.error;
+                  }
+
                   if (error) throw error;
                   if (data) {
                     setDailyJobs([data[0], ...dailyJobs]);
-                    setNewDailyJob({ title: '', description: '', reward_amount: '' });
+                    setNewDailyJob({ title: '', description: '', reward_amount: '', require_screenshot: false });
                     showToast('Daily Job created successfully!', 'success');
                   }
                 } catch (err: any) {
@@ -1500,6 +1679,18 @@ export default function Admin() {
                   <label className="block text-xs font-bold text-slate-400 mb-1">Reward Amount (৳)</label>
                   <input required value={newDailyJob.reward_amount} onChange={e => setNewDailyJob({...newDailyJob, reward_amount: e.target.value})} type="number" step="0.01" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="0.00" />
                 </div>
+                <div className="flex items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  <input
+                    type="checkbox"
+                    id="require_screenshot_daily"
+                    checked={newDailyJob.require_screenshot}
+                    onChange={e => setNewDailyJob({...newDailyJob, require_screenshot: e.target.checked})}
+                    className="w-5 h-5 accent-amber-600 rounded cursor-pointer"
+                  />
+                  <label htmlFor="require_screenshot_daily" className="text-xs font-bold text-slate-300 cursor-pointer flex-1">
+                    Require Screenshot Upload? (ইউজারকে কাজের প্রমাণ হিসেবে স্ক্রিনশট দিতেই হবে)
+                  </label>
+                </div>
                 <button type="submit" className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-3 px-4 rounded-xl transition">Create Daily Job</button>
               </form>
             </div>
@@ -1512,7 +1703,14 @@ export default function Admin() {
                 dailyJobs.map((job) => (
                   <div key={job.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
                     <div>
-                      <h4 className="font-bold text-slate-200">{job.title}</h4>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-bold text-slate-200">{job.title}</h4>
+                        {job.require_screenshot ? (
+                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">📸 Screenshot Required</span>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-slate-800 text-slate-400">📝 Text Proof</span>
+                        )}
+                      </div>
                       <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
                       <div className="flex items-center gap-3 mt-3">
                         <span className="text-sm font-black text-emerald-400">৳{job.reward_amount}</span>
@@ -1523,10 +1721,16 @@ export default function Admin() {
                       <button 
                         onClick={async () => {
                           try {
-                            const { error } = await supabase.from('daily_jobs').update({ status: !job.status }).eq('id', job.id);
-                            if (error) throw error;
-                            setDailyJobs(dailyJobs.map(j => j.id === job.id ? { ...j, status: !job.status } : j));
-                            showToast(`Daily Job is now ${!job.status ? 'Active' : 'Inactive'}!`, 'success');
+                            const currentStatus = job.status !== false;
+                            const nextStatus = !currentStatus;
+                            const { error } = await supabase.from('daily_jobs').update({ status: nextStatus }).eq('id', job.id);
+                            if (error) {
+                              setDailyJobs(dailyJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
+                              showToast(`Daily Job is now ${nextStatus ? 'Active' : 'Inactive'}! (Run SUPABASE_DAILY_JOBS.sql in Supabase SQL Editor to sync schema)`, 'success');
+                              return;
+                            }
+                            setDailyJobs(dailyJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
+                            showToast(`Daily Job is now ${nextStatus ? 'Active' : 'Inactive'}!`, 'success');
                           } catch (err: any) {
                             showToast('Error toggling status: ' + err.message, 'error');
                           }
@@ -1872,6 +2076,28 @@ export default function Admin() {
                 Close Details
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Screenshot Lightbox Modal */}
+      {selectedImageModal && (
+        <div 
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-zoom-out"
+          onClick={() => setSelectedImageModal(null)}
+        >
+          <div className="relative max-w-4xl max-h-[90vh] bg-slate-900 rounded-2xl p-2 border border-slate-700 shadow-2xl">
+            <img 
+              src={selectedImageModal} 
+              alt="Full Size Screenshot Proof" 
+              className="max-w-full max-h-[85vh] object-contain rounded-xl"
+            />
+            <button 
+              className="absolute -top-3 -right-3 bg-slate-800 hover:bg-slate-700 text-white p-2 rounded-full shadow-lg border border-slate-600 transition"
+              onClick={() => setSelectedImageModal(null)}
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
         </div>
       )}

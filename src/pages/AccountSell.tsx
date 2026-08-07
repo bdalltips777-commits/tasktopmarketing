@@ -99,10 +99,9 @@ export default function AccountSell() {
         price = Number(settings?.fb_price || 0);
         credentials = {
           fbUid: formData.fbUid,
-          emailPhone: formData.fbEmailPhone,
-          identifier: formData.fbEmailPhone || formData.fbUid,
+          identifier: formData.fbUid,
           password: formData.fbPassword,
-          twoFAKey: formData.fb2FA,
+          cookies: formData.fb2FA,
           profileLink: `https://facebook.com/profile.php?id=${formData.fbUid}`
         };
       } else if (isIg) {
@@ -147,7 +146,7 @@ export default function AccountSell() {
       sendTelegramMessage(message);
 
       setSuccess(true);
-      setFormData({ gmailAccount: '', gmailPassword: '', fbUid: '', fbEmailPhone: '', fbPassword: '', fb2FA: '', igUsername: '', igPassword: '', ig2FA: '' });
+      setFormData({ gmailAccount: '', gmailPassword: '', fbUid: '', fbEmailPhone: '', fbPassword: settings?.fb_password || '', fb2FA: '', igUsername: '', igPassword: '', ig2FA: '' });
     } catch (e: any) {
       setError(e.message || 'Error submitting details. Please try again.');
       console.error(e);
@@ -290,17 +289,6 @@ export default function AccountSell() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-2">Email / Phone (ইমেইল অথবা ফোন নাম্বার)</label>
-                    <input 
-                      type="text" 
-                      required 
-                      value={formData.fbEmailPhone} 
-                      onChange={e => setFormData({...formData, fbEmailPhone: e.target.value})}
-                      placeholder="Email or phone number"
-                      className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
-                    />
-                  </div>
-                  <div>
                     <label className="block text-xs font-bold text-slate-300 mb-2">Password</label>
                     <input 
                       type="text" 
@@ -312,13 +300,13 @@ export default function AccountSell() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-2">2FA Secret Key (2FA কোড জেনারেটর কোড)</label>
+                    <label className="block text-xs font-bold text-slate-300 mb-2">Cookies (কুকিজ)</label>
                     <input 
                       type="text" 
                       required 
                       value={formData.fb2FA} 
                       onChange={e => setFormData({...formData, fb2FA: e.target.value})}
-                      placeholder="2FA secret key"
+                      placeholder="Cookies"
                       className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                     />
                   </div>

@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 
 export default function Dashboard() {
-  const { user, profile, logout } = useAuth();
+  const { user, profile, loading: authLoading, logout } = useAuth();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState<any>({
@@ -15,12 +15,12 @@ export default function Dashboard() {
     ig_price: 12.00,
     activation_fee: 0.00,
     referral_bonus: 5.00,
-    banner_url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1200&auto=format&fit=crop',
+    banner_url: '',
     fb_status: true,
     ig_status: true,
     referral_domain: 'tasktopmarketing.onrender.com'
   });
-  const [loading, setLoading] = useState(true);
+  const [settingsLoading, setSettingsLoading] = useState(true);
   const currentUser = user;
 
   useEffect(() => {
@@ -45,6 +45,7 @@ export default function Dashboard() {
   }, [currentUser?.id]);
 
   useEffect(() => {
+    let mounted = true;
     const fetchSettings = async () => {
       try {
         const { data, error } = await supabase
@@ -53,16 +54,19 @@ export default function Dashboard() {
           .eq('id', 1)
           .single();
 
-        if (data && !error) {
+        if (data && !error && mounted) {
           setSettings(data);
         }
       } catch (e) {
         console.error('Error fetching global settings from Supabase:', e);
       } finally {
-        setLoading(false);
+        if (mounted) {
+          setSettingsLoading(false);
+        }
       }
     };
     fetchSettings();
+    return () => { mounted = false; };
   }, []);
 
   const siteDomain = settings?.referral_domain || window.location.hostname || 'tasktopmarketing.onrender.com';
@@ -74,8 +78,20 @@ export default function Dashboard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Remove the loader entirely and let settings load in the background
-  // if (loading) { ... }
+  const isInitialLoading = authLoading || settingsLoading || (user && !profile);
+
+  if (isInitialLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-white font-sans">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="w-10 h-10 animate-spin text-indigo-500" />
+          <p className="text-slate-400 font-bold text-xs tracking-wide animate-pulse">
+            ডাটা লোড হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Cards layout
   const cards = [

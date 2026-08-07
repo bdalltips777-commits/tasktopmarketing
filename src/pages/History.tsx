@@ -85,8 +85,20 @@ export default function History() {
     if (filter === 'fb' || filter === 'facebook') return 'Facebook History (ফেসবুক হিস্টরি)';
     if (filter === 'ig' || filter === 'instagram') return 'Instagram History (ইনস্টাগ্রাম হিস্টরি)';
     if (filter === 'withdraw') return 'Withdraw History (উইথড্র হিস্টরি)';
-    return 'All History (অল হিস্টরি)';
+    if (filter === 'micro_job') return 'Micro Job History (মাইক্রোজব হিস্টরি)';
+    if (filter === 'daily_job') return 'Daily Job History (ডেইলি জব হিস্টরি)';
+    return 'All History (সকল হিস্টোরি)';
   };
+
+  const filterTabs = [
+    { label: 'All (সব)', value: null },
+    { label: 'Micro Job', value: 'micro_job' },
+    { label: 'Daily Job', value: 'daily_job' },
+    { label: 'Gmail', value: 'gmail' },
+    { label: 'FB', value: 'fb' },
+    { label: 'IG', value: 'ig' },
+    { label: 'Withdraw', value: 'withdraw' },
+  ];
 
   return (
     <div className="min-h-screen bg-slate-950 font-sans text-slate-100 pb-20">
@@ -96,6 +108,26 @@ export default function History() {
       </header>
 
       <div className="p-4 sm:p-6 max-w-lg mx-auto space-y-4">
+        {/* Category Filter Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+          {filterTabs.map((tab) => {
+            const isActive = filter === tab.value || (!filter && tab.value === null);
+            return (
+              <Link
+                key={tab.label}
+                to={tab.value ? `/history?filter=${tab.value}` : '/history'}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition border ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
+                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </div>
+
         {loading ? (
           <div className="flex justify-center p-12">
             <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
@@ -157,9 +189,22 @@ export default function History() {
                       <p><span className="text-orange-400/80 mr-2">Account:</span> {item.account_number}</p>
                     </div>
                   ) : (isMicro || isDaily) ? (
-                    <div className="text-xs font-mono text-slate-300">
+                    <div className="text-xs font-mono text-slate-300 space-y-2">
                       <p><span className={`${isMicro ? 'text-indigo-400/80' : 'text-amber-400/80'} mr-2`}>Title:</span> {item.job_title}</p>
-                      <p className="mt-1 break-words"><span className={`${isMicro ? 'text-indigo-400/80' : 'text-amber-400/80'} mr-2`}>Proof:</span> {item.proof_text}</p>
+                      <p className="break-words"><span className={`${isMicro ? 'text-indigo-400/80' : 'text-amber-400/80'} mr-2`}>Proof:</span> {(item.proof_text || '').split('[Screenshot Data:')[0].trim()}</p>
+                      {item.proof_image && item.status === 'Pending' && (
+                        <div className="mt-2 pt-2 border-t border-slate-900">
+                          <p className="text-[10px] text-slate-500 mb-1">Uploaded Screenshot (প্রমাণ স্ক্রিনশট):</p>
+                          <a href={item.proof_image} target="_blank" rel="noopener noreferrer" className="inline-block group">
+                            <img 
+                              src={item.proof_image} 
+                              alt="Proof Screenshot" 
+                              className="max-h-40 rounded-lg border border-slate-800 object-cover hover:border-indigo-500 transition"
+                            />
+                            <span className="text-[10px] text-indigo-400 group-hover:underline block mt-1">পূর্ণাঙ্গ ছবি দেখতে ক্লিক করুন 🔍</span>
+                          </a>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-xs font-mono text-slate-300 space-y-1">

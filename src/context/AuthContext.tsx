@@ -231,8 +231,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (session?.user) {
           setUser(session.user);
-          if (mounted) setLoading(false); // IMMEDIATELY set loading to false after checking session
-
           const p = await fetchProfileData(session.user.id);
           if (mounted) {
             if (p && !p.isBlocked) {
@@ -247,13 +245,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (mounted) {
             setUser(null);
             setProfile(null);
-            setLoading(false); // IMMEDIATELY set loading to false after checking session
           }
         }
       } catch (err: any) {
         console.error('Session initialization error:', err);
         if (mounted) {
           setAuthError(err.message || 'Authentication error');
+        }
+      } finally {
+        if (mounted) {
           setLoading(false);
         }
       }
@@ -269,8 +269,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthError(null);
         if (session?.user) {
           setUser(session.user);
-          if (mounted) setLoading(false); // IMMEDIATELY set loading to false
-          
           const p = await fetchProfileData(session.user.id);
           if (mounted) {
             if (p && !p.isBlocked) {
@@ -285,12 +283,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (mounted) {
             setUser(null);
             setProfile(null);
-            setLoading(false);
           }
         }
       } catch (err: any) {
         console.error('Auth state change error:', err);
-        if (mounted) setLoading(false);
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
       }
     });
 

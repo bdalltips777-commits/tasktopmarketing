@@ -1,78 +1,190 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Loader2, Send } from 'lucide-react';
+import { ArrowLeft, Loader2, Send, History, Image as ImageIcon, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 import { sendTelegramMessage } from '../lib/telegram';
+import { compressAndConvertToBase64 } from '../lib/imageUtils';
 
 export default function MicroJob() {
   const { user, profile } = useAuth();
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [proofImages, setProofImages] = useState<Record<string, string | null>>({});
+  const [submissionFeedback, setSubmissionFeedback] = useState<Record<string, { type: 'success' | 'error', message: string }>>({});
 
   useEffect(() => {
-    if (profile) {
+    if (profile || user) {
       fetchJobs();
     }
-  }, [profile]);
+  }, [profile, user]);
 
   const fetchJobs = async () => {
-    if (!profile) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId) {
+      setLoading(false);
+      return;
+    }
     try {
       const { data: submittedData } = await supabase
         .from('micro_job_submissions')
         .select('job_id')
-        .eq('user_id', profile.id);
+        .eq('user_id', activeUserId);
 
       const submittedJobIds = submittedData?.map(s => s.job_id) || [];
 
       const { data, error } = await supabase
         .from('micro_jobs')
         .select('*')
-        .eq('status', true)
         .order('created_at', { ascending: false });
 
       if (data && !error) {
-        const availableJobs = data.filter(job => !submittedJobIds.includes(job.id));
+        const availableJobs = data.filter(job => job.status !== false && !submittedJobIds.includes(job.id));
         setJobs(availableJobs);
       }
     } catch (e) {
-      console.error(e);
+      console.warn(e);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmitProof = async (e: React.FormEvent, jobId: string) => {
+  const handleImageChange = async (jobId: string, file: File | null) => {
+    if (!file) {
+      setProofImages(prev => ({ ...prev, [jobId]: null }));
+      return;
+    }
+    try {
+      const base64 = await compressAndConvertToBase64(file);
+      setProofImages(prev => ({ ...prev, [jobId]: base64 }));
+    } catch (err) {
+      console.warn('Error compressing image:', err);
+      alert('Error loading image file.');
+    }
+  };
+
+  const handleSubmitProof = async (e: React.FormEvent, job: any) => {
     e.preventDefault();
-    if (!profile) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId) {
+      alert('আপনার ইউজার অ্যাকাউন্ট রিফ্রেশ করে আবার চেষ্টা করুন বা পুনরায় লগইন করুন।');
+      return;
+    }
     
+    const jobId = job.id;
     const form = e.target as HTMLFormElement;
-    const proofText = (form.elements.namedItem('proof') as HTMLInputElement).value;
-    
-    if (!proofText.trim()) return;
+    const proofInput = form.elements.namedItem('proof') as HTMLInputElement;
+    const proofText = proofInput?.value || '';
+    const proofImage = proofImages[jobId] || null;
+
+    if (!proofText.trim()) {
+      alert('অনুগ্রহ করে প্রমাণের বিবরণ (Proof details) বক্সে লিখুন।');
+      return;
+    }
+
+    if (job.require_screenshot && !proofImage) {
+      alert('এডমিন এই কাজের জন্য স্ক্রিনশট চাওয়া বাধ্যতামূলক করেছেন। অনুগ্রহ করে স্ক্রিনশট আপলোড করুন।');
+      return;
+    }
 
     setSubmittingId(jobId);
-    try {
-      const { error } = await supabase.from('micro_job_submissions').insert({
-        user_id: profile.id,
-        job_id: jobId,
-        proof_text: proofText
-      });
+    setSubmissionFeedback(prev => ({ ...prev, [jobId]: { type: 'success', message: '' } }));
 
-      if (error) throw new Error(error.message);
+    try {
+      // Step 1: Ensure user profile exists in profiles table
+      try {
+        const { data: profileCheck } = await supabase.from('profiles').select('id').eq('id', activeUserId).maybeSingle();
+        if (!profileCheck) {
+          await supabase.from('profiles').upsert([{
+            id: activeUserId,
+            email: user?.email || profile?.email || `${activeUserId}@tasktop.app`,
+            full_name: profile?.fullName || user?.email?.split('@')[0] || 'User',
+            role: (user?.email || profile?.email || '').toLowerCase() === 'harunurrashid93427@gmail.com' ? 'admin' : 'user',
+            wallet_balance: 0,
+            referral_code: Math.random().toString(36).substring(2, 8).toUpperCase(),
+          }], { onConflict: 'id', ignoreDuplicates: true });
+        }
+      } catch (pErr) {
+        console.warn('Profile sync notice:', pErr);
+      }
+
+      // Step 2: Prepare insert data
+      let insertData: any = {
+        user_id: activeUserId,
+        job_id: jobId,
+        proof_text: proofText,
+      };
+
+      if (proofImage) {
+        insertData.proof_image = proofImage;
+      }
+
+      let { error } = await supabase.from('micro_job_submissions').insert(insertData);
+
+      if (error) {
+        console.warn('Micro job submission initial insert notice:', error);
+        const errStr = (error.message || '').toLowerCase();
+
+        // 1. Check for duplicate submission
+        if (errStr.includes('unique') || errStr.includes('duplicate') || error.code === '23505') {
+          throw new Error('আপনি ইতিমধ্যেই এই কাজের প্রমাণ জমা দিয়েছেন! (Already submitted proof for this job)');
+        }
+
+        // 2. Fallback retry if proof_image column or payload failed
+        if (proofImage) {
+          const imageTag = proofImage.length < 500000 
+            ? `\n\n[Screenshot Data: ${proofImage}]` 
+            : `\n\n[Screenshot Attached]`;
+          const fallbackData = {
+            user_id: activeUserId,
+            job_id: jobId,
+            proof_text: `${proofText}${imageTag}`
+          };
+          let { error: retryError } = await supabase.from('micro_job_submissions').insert(fallbackData);
+          if (retryError) {
+            const retryStr = (retryError.message || '').toLowerCase();
+            if (retryStr.includes('unique') || retryStr.includes('duplicate') || retryError.code === '23505') {
+              throw new Error('আপনি ইতিমধ্যেই এই কাজের প্রমাণ জমা দিয়েছেন! (Already submitted proof for this job)');
+            }
+            throw retryError;
+          }
+        } else {
+          throw error;
+        }
+      }
       
-      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> Micro Job\n👤 <b>User:</b> ${user?.email || profile.id}\n📝 <b>Job ID:</b> ${jobId}\n🔗 <b>Proof:</b> ${proofText}`;
+      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> Micro Job\n👤 <b>User:</b> ${user?.email || activeUserId}\n📝 <b>Job Title:</b> ${job.title}\n🔗 <b>Proof:</b> ${proofText}${proofImage ? '\n📸 <b>Screenshot Included!</b>' : ''}`;
       sendTelegramMessage(message);
 
-      alert('Proof submitted successfully! (প্রমাণ জমা দেওয়া হয়েছে)');
+      setSubmissionFeedback(prev => ({ 
+        ...prev, 
+        [jobId]: { type: 'success', message: 'প্রমাণ জমা দেওয়া সফল হয়েছে! (Proof submitted successfully!)' } 
+      }));
       form.reset();
-      fetchJobs(); // refresh list to hide the submitted job
+      setProofImages(prev => ({ ...prev, [jobId]: null }));
+
+      setTimeout(() => {
+        fetchJobs(); // refresh list to hide the submitted job
+      }, 1500);
+
     } catch (e: any) {
-      console.error(e);
-      alert('Error submitting proof: ' + e.message);
+      console.warn('Micro job submission error:', e?.message || e, JSON.stringify(e));
+      let errMsg = e?.message || 'Submission failed';
+      if (errMsg.includes('unique constraint') || errMsg.includes('duplicate key') || errMsg.includes('micro_job_submissions_pkey') || errMsg.includes('micro_job_submissions_job_id_user_id_key')) {
+        errMsg = 'আপনি ইতিমধ্যেই এই কাজের প্রমাণ জমা দিয়েছেন! (Already submitted proof for this job)';
+      } else if (errMsg.includes('relation "public.micro_job_submissions" does not exist') || e?.code === '42P01') {
+        errMsg = 'Supabase-এ micro_job_submissions টেবিল পাওয়া যায়নি। অনুগ্রহ করে Supabase SQL Editor এ SUPABASE_DAILY_JOBS.sql ফাইলটির কোড পেস্ট করে Run করুন।';
+      } else if (errMsg.includes('schema cache') || e?.code === 'PGRST204') {
+        errMsg = 'Database schema cache is stale. Please go to Supabase SQL Editor and run: NOTIFY pgrst, \'reload schema\';';
+      } else if (errMsg.includes('row-level security') || errMsg.includes('rls')) {
+        errMsg = 'Session expired or permission denied. Please log out and log back in.';
+      }
+      setSubmissionFeedback(prev => ({ 
+        ...prev, 
+        [jobId]: { type: 'error', message: errMsg } 
+      }));
     } finally {
       setSubmittingId(null);
     }
@@ -87,6 +199,13 @@ export default function MicroJob() {
           <Link to="/" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
           <h1 className="text-lg font-black text-white">Micro Jobs (মাইক্রো জব)</h1>
         </div>
+        <Link 
+          to="/history?filter=micro_job" 
+          className="flex items-center gap-2 px-3.5 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 border border-indigo-500/20 rounded-xl text-xs font-bold transition"
+        >
+          <History className="w-4 h-4" />
+          <span>হিস্টোরি (History)</span>
+        </Link>
       </header>
 
       <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
@@ -113,7 +232,14 @@ export default function MicroJob() {
             >
               <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4 mb-4">
                 <div>
-                  <h2 className="text-xl font-bold text-white mb-2">{job.title}</h2>
+                  <div className="flex items-center gap-2 mb-1">
+                    <h2 className="text-xl font-bold text-white">{job.title}</h2>
+                    {job.require_screenshot && (
+                      <span className="px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                        📸 স্ক্রিনশট দেওয়া বাধ্যতামূলক
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm text-slate-400 whitespace-pre-wrap leading-relaxed">{job.description}</p>
                 </div>
                 <div className="bg-indigo-500/10 border border-indigo-500/20 px-4 py-2 rounded-xl shrink-0">
@@ -122,9 +248,11 @@ export default function MicroJob() {
                 </div>
               </div>
 
-              <form onSubmit={(e) => handleSubmitProof(e, job.id)} className="space-y-4">
+              <form onSubmit={(e) => handleSubmitProof(e, job)} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-2">Submit Proof (প্রমাণ জমা দিন)</label>
+                  <label className="block text-xs font-bold text-slate-400 mb-2">
+                    Submit Proof Text (প্রমাণ হিসেবে লিংক বা ইউজারনেম দিন)
+                  </label>
                   <input 
                     type="text" 
                     name="proof"
@@ -133,13 +261,76 @@ export default function MicroJob() {
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-200 outline-none focus:border-indigo-500 transition shadow-inner"
                   />
                 </div>
+
+                {/* Screenshot Upload Field - Only visible when required by Admin */}
+                {/* Screenshot Upload Field - Always available */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-bold text-slate-400">
+                      Submit Screenshot / Image (স্ক্রিনশট প্রুফ){' '}
+                      {job.require_screenshot ? (
+                        <span className="text-rose-400 font-black">* (বাধ্যতামূলক)</span>
+                      ) : (
+                        <span className="text-slate-500 font-normal">(ঐচ্ছিক / Optional)</span>
+                      )}
+                    </label>
+                  </div>
+                  
+                  {proofImages[job.id] ? (
+                    <div className="relative rounded-xl overflow-hidden border border-indigo-500/40 bg-slate-950 p-2 flex items-center gap-3">
+                      <img 
+                        src={proofImages[job.id]!} 
+                        alt="Preview" 
+                        className="h-20 w-20 object-cover rounded-lg border border-slate-800"
+                      />
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                          <ImageIcon className="w-3.5 h-3.5" /> স্ক্রিনশট সিলেক্ট হয়েছে
+                        </p>
+                        <p className="text-[10px] text-slate-500 mt-1">জমা দিতে রেডি</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleImageChange(job.id, null)}
+                        className="p-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg transition"
+                        title="ছবি মুছে ফেলুন"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-slate-800 hover:border-indigo-500/50 rounded-xl bg-slate-950/50 cursor-pointer transition group">
+                      <ImageIcon className="w-6 h-6 text-slate-500 group-hover:text-indigo-400 mb-1 transition" />
+                      <span className="text-xs font-bold text-slate-400 group-hover:text-slate-200">
+                        গ্যালারি থেকে কাজের প্রুফ স্ক্রিনশট সিলেক্ট করুন {job.require_screenshot ? '(বাধ্যতামূলক)' : '(ঐচ্ছিক)'}
+                      </span>
+                      <input 
+                        type="file" 
+                        accept="image/*"
+                        onChange={(e) => handleImageChange(job.id, e.target.files?.[0] || null)}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {submissionFeedback[job.id] && (
+                  <div className={`p-3.5 rounded-xl text-xs font-bold border ${
+                    submissionFeedback[job.id].type === 'success' 
+                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
+                      : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                  }`}>
+                    {submissionFeedback[job.id].message}
+                  </div>
+                )}
+
                 <button 
                   type="submit" 
                   disabled={submittingId === job.id}
                   className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:pointer-events-none text-white font-bold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-indigo-500/20 transition flex items-center justify-center gap-2"
                 >
                   {submittingId === job.id ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-                  Submit Work
+                  Submit Work (জমা দিন)
                 </button>
               </form>
             </motion.div>
