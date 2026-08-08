@@ -300,7 +300,7 @@ export default function AccountSell() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-2">Cookies (কুকিজ)</label>
+                    <label className="block text-xs font-bold text-slate-300 mb-2">Cookies</label>
                     <input 
                       type="text" 
                       required 
