@@ -59,6 +59,10 @@ export default function Login() {
     const urlParams = new URLSearchParams(window.location.search);
     const refId = urlParams.get('ref');
     
+    if (urlParams.get('suspended') === 'true') {
+      setShowSuspendedModal(true);
+    }
+    
     if (refId) {
       localStorage.setItem('referral_code', refId);
       setReferralCode(refId);
@@ -206,10 +210,10 @@ export default function Login() {
       try {
         await signInWithEmail(email.trim(), password);
       } catch (err: any) {
-        console.error(err);
         if (err.message === 'ACCOUNT_SUSPENDED') {
           setShowSuspendedModal(true);
         } else {
+          console.error(err);
           setError(getBengaliError(err.message || 'লগইন করতে সমস্যা হয়েছে।'));
         }
       } finally {
@@ -544,11 +548,13 @@ export default function Login() {
               <span className="text-3xl">❌</span>
             </div>
             
-            <div className="space-y-3">
-              <h3 className="text-xl sm:text-2xl font-black text-rose-400">আপনার অ্যাকাউন্টটি সাসপেন্ড করা হয়েছে!</h3>
-              <p className="text-xs sm:text-sm text-slate-300 font-bold leading-relaxed">
-                নিয়ম লঙ্ঘনের কারণে আপনার অ্যাকাউন্টটি সাময়িকভাবে বন্ধ করা হয়েছে। বিস্তারিত জানতে বা অ্যাকাউন্ট সচল করতে আমাদের সাথে যোগাযোগ করুন।
-              </p>
+            <div className="space-y-4">
+              <h3 className="text-xl font-black text-rose-400">আপনার অ্যাকাউন্টটি সাসপেন্ড / ব্লক করা হয়েছে</h3>
+              <div className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed space-y-2 text-left">
+                <p>• আপনার অ্যাকাউন্টটি সাসপেন্ড করা হয়েছে অথবা পলিসি লঙ্ঘনের কারণে আপনার অ্যাকাউন্টটি ব্লক করা হয়েছে।</p>
+                <p>• যদি আপনার মনে হয় যে আপনার অ্যাকাউন্টটি ভুলবশত ব্লক করা হয়েছে, অনুগ্রহ করে নিচের দেওয়া মাধ্যমে আমাদের সাথে যোগাযোগ করুন।</p>
+                <p>• আপনি নিচের দেওয়া টেলিগ্রাম সাপোর্ট এবং টেলিগ্রাম চ্যানেলের মাধ্যমে আমাদের সাথে যোগাযোগ করতে পারেন।</p>
+              </div>
             </div>
 
             {/* Side-by-side Contact Buttons */}

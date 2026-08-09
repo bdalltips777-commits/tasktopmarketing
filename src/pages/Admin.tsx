@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Link } from 'react-router-dom';
 import { getWithdrawalFee } from './Withdraw';
@@ -94,6 +94,8 @@ export default function Admin() {
       }
 
       let allSubmissions: any[] = [];
+      
+      // 1. Fetch Standard Submissions
       const { data: subData, error: subErr } = await supabase
         .from('submissions')
         .select(`*, profiles (id, full_name, email, phone_number)`)
@@ -104,15 +106,50 @@ export default function Admin() {
           ...sub,
           table_source: 'submissions'
         })));
+      } else {
+        const { data: rawSubs } = await supabase.from('submissions').select('*').order('created_at', { ascending: false });
+        if (rawSubs && rawSubs.length > 0) {
+          const uIds = [...new Set(rawSubs.map(s => s.user_id))];
+          const { data: profs } = await supabase.from('profiles').select('id, full_name, email, phone_number').in('id', uIds);
+          const profMap = new Map((profs || []).map(p => [p.id, p]));
+          allSubmissions.push(...rawSubs.map(s => ({
+            ...s,
+            profiles: profMap.get(s.user_id) || null,
+            table_source: 'submissions'
+          })));
+        }
       }
 
-      const { data: microSubData } = await supabase
+      // 2. Fetch Micro Job Submissions with relationship fallback
+      const { data: microSubData, error: microSubErr } = await supabase
         .from('micro_job_submissions')
         .select(`*, profiles (id, full_name, email, phone_number), micro_jobs(title, reward_amount)`)
         .order('created_at', { ascending: false });
       
-      if (microSubData) {
-        allSubmissions.push(...microSubData.map((sub: any) => {
+      let finalMicroList: any[] = [];
+      if (microSubData && !microSubErr) {
+        finalMicroList = microSubData;
+      } else {
+        const { data: rawMicro } = await supabase.from('micro_job_submissions').select('*').order('created_at', { ascending: false });
+        if (rawMicro && rawMicro.length > 0) {
+          const uIds = [...new Set(rawMicro.map(s => s.user_id))];
+          const jIds = [...new Set(rawMicro.map(s => s.job_id))];
+          const [{ data: profs }, { data: mJobs }] = await Promise.all([
+            supabase.from('profiles').select('id, full_name, email, phone_number').in('id', uIds),
+            supabase.from('micro_jobs').select('id, title, reward_amount').in('id', jIds)
+          ]);
+          const pMap = new Map((profs || []).map(p => [p.id, p]));
+          const jMap = new Map((mJobs || []).map(j => [j.id, j]));
+          finalMicroList = rawMicro.map(s => ({
+            ...s,
+            profiles: pMap.get(s.user_id) || null,
+            micro_jobs: jMap.get(s.job_id) || null
+          }));
+        }
+      }
+
+      if (finalMicroList && finalMicroList.length > 0) {
+        allSubmissions.push(...finalMicroList.map((sub: any) => {
           let rawProof = sub.proof_text || '';
           let cleanProof = rawProof.split('[Screenshot Data:')[0].split('[Screenshot Proof:')[0].trim();
           let proofImage = sub.proof_image || null;
@@ -132,10 +169,11 @@ export default function Admin() {
           return {
             id: sub.id,
             user_id: sub.user_id,
+            job_id: sub.job_id,
             type: 'microjob',
-            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.micro_jobs?.title }),
-            price_at_submission: sub.micro_jobs?.reward_amount || 0,
-            status: sub.status,
+            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.micro_jobs?.title || 'Micro Job' }),
+            price_at_submission: Number(sub.micro_jobs?.reward_amount || 0),
+            status: sub.status || 'Pending',
             created_at: sub.created_at,
             profiles: sub.profiles,
             table_source: 'micro_job_submissions'
@@ -143,13 +181,36 @@ export default function Admin() {
         }));
       }
 
-      const { data: dailySubData } = await supabase
+      // 3. Fetch Daily Job Submissions with relationship fallback
+      const { data: dailySubData, error: dailySubErr } = await supabase
         .from('daily_job_submissions')
         .select(`*, profiles (id, full_name, email, phone_number), daily_jobs(title, reward_amount)`)
         .order('created_at', { ascending: false });
       
-      if (dailySubData) {
-        allSubmissions.push(...dailySubData.map((sub: any) => {
+      let finalDailyList: any[] = [];
+      if (dailySubData && !dailySubErr) {
+        finalDailyList = dailySubData;
+      } else {
+        const { data: rawDaily } = await supabase.from('daily_job_submissions').select('*').order('created_at', { ascending: false });
+        if (rawDaily && rawDaily.length > 0) {
+          const uIds = [...new Set(rawDaily.map(s => s.user_id))];
+          const jIds = [...new Set(rawDaily.map(s => s.job_id))];
+          const [{ data: profs }, { data: dJobs }] = await Promise.all([
+            supabase.from('profiles').select('id, full_name, email, phone_number').in('id', uIds),
+            supabase.from('daily_jobs').select('id, title, reward_amount').in('id', jIds)
+          ]);
+          const pMap = new Map((profs || []).map(p => [p.id, p]));
+          const jMap = new Map((dJobs || []).map(j => [j.id, j]));
+          finalDailyList = rawDaily.map(s => ({
+            ...s,
+            profiles: pMap.get(s.user_id) || null,
+            daily_jobs: jMap.get(s.job_id) || null
+          }));
+        }
+      }
+
+      if (finalDailyList && finalDailyList.length > 0) {
+        allSubmissions.push(...finalDailyList.map((sub: any) => {
           let rawProof = sub.proof_text || '';
           let cleanProof = rawProof.split('[Screenshot Data:')[0].split('[Screenshot Proof:')[0].trim();
           let proofImage = sub.proof_image || null;
@@ -169,10 +230,11 @@ export default function Admin() {
           return {
             id: sub.id,
             user_id: sub.user_id,
+            job_id: sub.job_id,
             type: 'dailyjob',
-            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.daily_jobs?.title }),
-            price_at_submission: sub.daily_jobs?.reward_amount || 0,
-            status: sub.status,
+            credentials_json: JSON.stringify({ proof: cleanProof, proof_image: proofImage, job_title: sub.daily_jobs?.title || 'Daily Job' }),
+            price_at_submission: Number(sub.daily_jobs?.reward_amount || 0),
+            status: sub.status || 'Pending',
             created_at: sub.created_at,
             profiles: sub.profiles,
             table_source: 'daily_job_submissions'
@@ -382,18 +444,28 @@ export default function Admin() {
           throw new Error('This submission was already processed or is no longer pending.');
         }
 
-        const { data: userProfile, error: profileError } = await supabase.from('profiles').select('wallet_balance').eq('id', submission.user_id).single();
-        if (profileError) throw profileError;
+        let rewardAmount = Number(submission.price_at_submission || 0);
+        if (rewardAmount <= 0 && submission.job_id) {
+          const parentTable = submission.table_source === 'daily_job_submissions' ? 'daily_jobs' : 'micro_jobs';
+          const { data: parentJob } = await supabase.from(parentTable).select('reward_amount').eq('id', submission.job_id).single();
+          if (parentJob?.reward_amount) {
+            rewardAmount = Number(parentJob.reward_amount);
+          }
+        }
 
-        const newBalance = Number(userProfile.wallet_balance) + Number(submission.price_at_submission);
+        const { data: userProfile, error: profileError } = await supabase.from('profiles').select('wallet_balance').eq('id', submission.user_id).single();
+        if (profileError && profileError.code !== 'PGRST116') throw profileError;
+
+        const currentBal = Number(userProfile?.wallet_balance || 0);
+        const newBalance = currentBal + rewardAmount;
         const { error: balanceError } = await supabase.from('profiles').update({ wallet_balance: newBalance }).eq('id', submission.user_id);
         if (balanceError) throw balanceError;
 
           if (submission.table_source === 'micro_job_submissions' || submission.table_source === 'daily_job_submissions') {
-          // Update status to Approved AND delete proof_image immediately from DB
+          // Update status to Approved
           let { error: subError } = await supabase
             .from(submission.table_source)
-            .update({ status: 'Approved', proof_image: '[One Screenshot]' })
+            .update({ status: 'Approved', proof_image: null })
             .eq('id', submission.id)
             .eq('status', 'Pending');
           
@@ -475,12 +547,12 @@ export default function Admin() {
 
       setSubmissions(prev => prev.map(s => {
         if (s.id === submission.id) {
-          let creds = {};
+          let creds: any = {};
           try { creds = JSON.parse(s.credentials_json || '{}'); } catch(e){}
           return {
             ...s,
             status: 'Approved',
-            credentials_json: JSON.stringify({ ...creds, proof_image: '[One Screenshot]' })
+            credentials_json: JSON.stringify({ ...creds, proof_image: null })
           };
         }
         return s;
@@ -505,7 +577,7 @@ export default function Admin() {
 
         let { error } = await supabase
           .from(submission.table_source)
-          .update({ status: 'Rejected', proof_image: '[One Screenshot]' })
+          .update({ status: 'Rejected', proof_image: null })
           .eq('id', submission.id)
           .eq('status', 'Pending');
 
@@ -573,12 +645,12 @@ export default function Admin() {
 
       setSubmissions(prev => prev.map(s => {
         if (s.id === submission.id) {
-          let creds = {};
+          let creds: any = {};
           try { creds = JSON.parse(s.credentials_json || '{}'); } catch(e){}
           return {
             ...s,
             status: 'Rejected',
-            credentials_json: JSON.stringify({ ...creds, proof_image: '[One Screenshot]' })
+            credentials_json: JSON.stringify({ ...creds, proof_image: null })
           };
         }
         return s;
@@ -1693,6 +1765,96 @@ export default function Admin() {
                 </div>
                 <button type="submit" className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-3 px-4 rounded-xl transition">Create Daily Job</button>
               </form>
+            </div>
+
+            {/* Pending Daily Job Submissions Direct Approval Section */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <span>📋 Pending Daily Job Submissions</span>
+                  {submissions.filter(s => s.type === 'dailyjob' && s.status === 'Pending').length > 0 && (
+                    <span className="px-2 py-0.5 text-xs font-extrabold bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-full">
+                      {submissions.filter(s => s.type === 'dailyjob' && s.status === 'Pending').length} Pending
+                    </span>
+                  )}
+                </h3>
+              </div>
+
+              {submissions.filter(s => s.type === 'dailyjob' && s.status === 'Pending').length === 0 ? (
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-500 text-sm">
+                  No pending daily job submissions right now.
+                </div>
+              ) : (
+                submissions.filter(s => s.type === 'dailyjob' && s.status === 'Pending').map((sub) => {
+                  let parsedCreds: any = sub.credentials_json;
+                  try {
+                    if (typeof parsedCreds === 'string') parsedCreds = JSON.parse(parsedCreds);
+                  } catch (e) {}
+
+                  return (
+                    <div key={sub.id} className="bg-slate-900 border border-amber-500/30 rounded-2xl p-5 shadow-xl flex flex-col md:flex-row gap-5">
+                      <div className="flex-1 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-1 text-[10px] uppercase font-black rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            Daily Job Submission
+                          </span>
+                          <span className="text-xs text-slate-500">{formatDateTime(sub.created_at)}</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-950 p-3 rounded-xl border border-slate-800">
+                          <div>
+                            <p className="text-slate-500 font-bold">Submitted By:</p>
+                            <p className="text-slate-200 font-bold">{sub.user?.fullName || 'N/A'}</p>
+                            <p className="text-slate-400 font-mono text-[11px]">{sub.user?.email || 'N/A'}</p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500 font-bold">Reward Money:</p>
+                            <p className="text-emerald-400 text-base font-black">৳{sub.price_at_submission}</p>
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 text-xs">
+                          <p className="font-bold text-amber-400">Job: {parsedCreds?.job_title || 'Daily Job'}</p>
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-bold">Text Proof:</p>
+                            <p className="font-mono text-emerald-400 bg-slate-900 p-2 rounded border border-slate-800 break-words">{parsedCreds?.proof || 'N/A'}</p>
+                          </div>
+                          {parsedCreds?.proof_image && (
+                            <div>
+                              <p className="text-[11px] text-slate-400 font-bold mb-1">Screenshot Proof:</p>
+                              <img
+                                src={parsedCreds.proof_image}
+                                alt="Proof"
+                                className="max-h-40 rounded-lg border border-slate-700 cursor-pointer hover:opacity-90"
+                                onClick={() => setSelectedImageModal(parsedCreds.proof_image)}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex md:flex-col justify-end gap-3 shrink-0 self-end md:self-center">
+                        <button
+                          disabled={actioningId === sub.id}
+                          onClick={() => handleApproveSubmission(sub)}
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-50"
+                        >
+                          {actioningId === sub.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                          Approve (৳{sub.price_at_submission} Add)
+                        </button>
+                        <button
+                          disabled={actioningId === sub.id}
+                          onClick={() => handleRejectSubmission(sub)}
+                          className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition active:scale-95 disabled:opacity-50"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
 
             <div className="space-y-4">

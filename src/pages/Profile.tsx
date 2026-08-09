@@ -4,6 +4,7 @@ import { ArrowLeft, User, Phone, Mail, Loader2, Key } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import ActivityLog from '../components/ActivityLog';
 
 export default function Profile() {
   const { profile, refreshProfile } = useAuth();
@@ -63,7 +64,7 @@ export default function Profile() {
         </section>
 
         {/* Profile Form */}
-        <section className="bg-slate-900/60 backdrop-blur-md border border-slate-850 rounded-[2rem] p-8 shadow-xl">
+        <section className="bg-slate-900/60 backdrop-blur-md border border-slate-850 rounded-[2rem] p-8 shadow-xl mb-6">
           <h3 className="text-base font-black text-white mb-6">Account Details</h3>
           
           <form onSubmit={handleUpdate} className="space-y-5">
@@ -93,6 +94,7 @@ export default function Profile() {
                 />
               </div>
             </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-400 mb-2">Email Address</label>
               <div className="relative">
@@ -107,6 +109,7 @@ export default function Profile() {
                 />
               </div>
             </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-400 mb-2">Referral Code</label>
               <div className="relative">
@@ -130,6 +133,15 @@ export default function Profile() {
               {updating ? <Loader2 className="w-5 h-5 animate-spin" /> : 'তথ্য সেভ করুন (Save Changes)'}
             </button>
           </form>
+        </section>
+
+        {/* Activity Log */}
+        <section className="bg-slate-900/60 backdrop-blur-md border border-slate-850 rounded-[2rem] p-8 shadow-xl mb-6">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-base font-black text-white">Recent Activity</h3>
+            <Link to="/history" className="text-xs font-bold text-indigo-400 hover:text-indigo-300">View All</Link>
+          </div>
+          <ActivityLog />
         </section>
       </div>
     </div>

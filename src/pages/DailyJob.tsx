@@ -115,6 +115,7 @@ export default function DailyJob() {
         user_id: activeUserId,
         job_id: jobId,
         proof_text: proofText,
+        status: 'Pending'
       };
 
       if (proofImage) {
@@ -140,7 +141,8 @@ export default function DailyJob() {
           const fallbackData = {
             user_id: activeUserId,
             job_id: jobId,
-            proof_text: `${proofText}${imageTag}`
+            proof_text: `${proofText}${imageTag}`,
+            status: 'Pending'
           };
           let { error: retryError } = await supabase.from('daily_job_submissions').insert(fallbackData);
           if (retryError) {

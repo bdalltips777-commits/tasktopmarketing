@@ -51,6 +51,22 @@ export default function History() {
               job_title: d.micro_jobs?.title || 'Unknown Job',
               reward: d.micro_jobs?.reward_amount || 0
             }))];
+          } else {
+            const { data: rawMicro } = await supabase.from('micro_job_submissions').select('*').eq('user_id', profile.id);
+            if (rawMicro && rawMicro.length > 0) {
+              const jIds = [...new Set(rawMicro.map(m => m.job_id))];
+              const { data: mJobs } = await supabase.from('micro_jobs').select('id, title, reward_amount').in('id', jIds);
+              const jMap = new Map((mJobs || []).map(j => [j.id, j]));
+              fetchedItems = [...fetchedItems, ...rawMicro.map(d => {
+                const j = jMap.get(d.job_id);
+                return {
+                  ...d,
+                  itemCategory: 'micro_job',
+                  job_title: j?.title || 'Micro Job',
+                  reward: j?.reward_amount || 0
+                };
+              })];
+            }
           }
         }
 
@@ -64,6 +80,22 @@ export default function History() {
               job_title: d.daily_jobs?.title || 'Unknown Job',
               reward: d.daily_jobs?.reward_amount || 0
             }))];
+          } else {
+            const { data: rawDaily } = await supabase.from('daily_job_submissions').select('*').eq('user_id', profile.id);
+            if (rawDaily && rawDaily.length > 0) {
+              const jIds = [...new Set(rawDaily.map(d => d.job_id))];
+              const { data: dJobs } = await supabase.from('daily_jobs').select('id, title, reward_amount').in('id', jIds);
+              const jMap = new Map((dJobs || []).map(j => [j.id, j]));
+              fetchedItems = [...fetchedItems, ...rawDaily.map(d => {
+                const j = jMap.get(d.job_id);
+                return {
+                  ...d,
+                  itemCategory: 'daily_job',
+                  job_title: j?.title || 'Daily Job',
+                  reward: j?.reward_amount || 0
+                };
+              })];
+            }
           }
         }
         
@@ -192,19 +224,6 @@ export default function History() {
                     <div className="text-xs font-mono text-slate-300 space-y-2">
                       <p><span className={`${isMicro ? 'text-indigo-400/80' : 'text-amber-400/80'} mr-2`}>Title:</span> {item.job_title}</p>
                       <p className="break-words"><span className={`${isMicro ? 'text-indigo-400/80' : 'text-amber-400/80'} mr-2`}>Proof:</span> {(item.proof_text || '').split('[Screenshot Data:')[0].trim()}</p>
-                      {item.proof_image && item.status === 'Pending' && (
-                        <div className="mt-2 pt-2 border-t border-slate-900">
-                          <p className="text-[10px] text-slate-500 mb-1">Uploaded Screenshot (প্রমাণ স্ক্রিনশট):</p>
-                          <a href={item.proof_image} target="_blank" rel="noopener noreferrer" className="inline-block group">
-                            <img 
-                              src={item.proof_image} 
-                              alt="Proof Screenshot" 
-                              className="max-h-40 rounded-lg border border-slate-800 object-cover hover:border-indigo-500 transition"
-                            />
-                            <span className="text-[10px] text-indigo-400 group-hover:underline block mt-1">পূর্ণাঙ্গ ছবি দেখতে ক্লিক করুন 🔍</span>
-                          </a>
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="text-xs font-mono text-slate-300 space-y-1">

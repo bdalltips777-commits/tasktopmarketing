@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
+
   const fetchProfileData = async (userId: string) => {
     try {
       const { data, error } = await supabase
@@ -44,9 +45,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .eq('id', userId);
 
       if (error) {
-        console.warn('[Supabase Setup Notice] Unable to retrieve profile data. This is expected if Supabase is not yet fully configured or database tables have not been created:', error.message);
-        
-        // Check if the relation doesn't exist (helpful debugging message for developers/users)
         if (error.message?.includes('relation "public.profiles" does not exist') || error.code === '42P01') {
           setAuthError('Error: Supabase Database tables are not set up. Please run the SQL setup script from SUPABASE_SETUP.sql in your Supabase SQL Editor.');
         } else {
@@ -55,16 +53,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
 
-      // If profile does not exist, let's create it manually as a fallback
       if (!data || data.length === 0) {
         const { data: { user: currentUser } } = await supabase.auth.getUser();
         if (currentUser) {
           const email = currentUser.email || '';
-          const role = email.toLowerCase() === 'harunurrashid93427@gmail.com' ? 'admin' : 'user';
+          const role = email.toLowerCase() === 'harunurrashid93427@gmail.com' || email.toLowerCase() === 'admin@tasktop.com' ? 'admin' : 'user';
           const refCode = generateReferralCode();
           
-          // Check for referral code in local storage
-          let referredBy: string | null = null;
+          let referredBy = null;
           const storedRef = localStorage.getItem('referred_by_code');
           if (storedRef) {
             try {
@@ -76,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 referredBy = referrer[0].id;
               }
             } catch (e) {
-              console.error('Error fetching referrer during automatic profile creation:', e);
+              console.error('Error fetching referrer:', e);
             }
           }
 
@@ -92,12 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             is_blocked: false
           };
 
-          const { error: insertError } = await supabase
-            .from('profiles')
-            .insert(newProfileObj);
-
+          const { error: insertError } = await supabase.from('profiles').insert(newProfileObj);
           if (insertError) {
-            console.error('Error creating profile fallback:', insertError);
             setAuthError(`Profile creation failed: ${insertError.message}`);
             return null;
           }
@@ -110,68 +102,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             balance: newProfileObj.wallet_balance,
             referralCode: newProfileObj.referral_code,
             referredBy: newProfileObj.referred_by,
-            phoneNumber: newProfileObj.phone_number
+            phoneNumber: newProfileObj.phone_number,
+            isBlocked: false
           };
         }
         return null;
       }
 
-      // Profile exists, return the first one
       const profileRow = { ...data[0] };
       const emailLower = (profileRow.email || '').toLowerCase();
       const resolvedRole = (emailLower === 'harunurrashid93427@gmail.com' || emailLower === 'admin@tasktop.com') ? 'admin' : (profileRow.role || 'user');
       
-      // Retroactively link referral if local storage has a referred_by_code and profiles.referred_by is null
       if (!profileRow.referred_by) {
         const storedRef = localStorage.getItem('referred_by_code');
         if (storedRef) {
           try {
-            const { data: referrer } = await supabase
-              .from('profiles')
-              .select('id')
-              .eq('referral_code', storedRef.toUpperCase().trim());
+            const { data: referrer } = await supabase.from('profiles').select('id').eq('referral_code', storedRef.toUpperCase().trim());
             if (referrer && referrer.length > 0 && referrer[0].id !== userId) {
               const referrerId = referrer[0].id;
-              
-              // Update profiles table
-              const { error: updateProfileErr } = await supabase
-                .from('profiles')
-                .update({ referred_by: referrerId })
-                .eq('id', userId);
-                
+              const { error: updateProfileErr } = await supabase.from('profiles').update({ referred_by: referrerId }).eq('id', userId);
               if (!updateProfileErr) {
                 profileRow.referred_by = referrerId;
-                
-                // Insert into referrals table
-                await supabase.from('referrals').insert({
-                  referrer_id: referrerId,
-                  referred_user_id: userId,
-                  status: 'Pending'
-                });
-                
-                // Remove from local storage so we only do it once
+                await supabase.from('referrals').insert({ referrer_id: referrerId, referred_user_id: userId, status: 'Pending' });
                 localStorage.removeItem('referred_by_code');
               }
             }
-          } catch (e) {
-            console.error('Error auto-linking referral on load:', e);
-          }
+          } catch (e) {}
         }
       }
       
-      // Auto-promote in the Supabase database if it's not already 'admin'
       if ((emailLower === 'harunurrashid93427@gmail.com' || emailLower === 'admin@tasktop.com') && profileRow.role !== 'admin') {
-        supabase
-          .from('profiles')
-          .update({ role: 'admin' })
-          .eq('id', userId)
-          .then(({ error }) => {
-            if (error) {
-              console.error('Auto-promoting admin in DB failed:', error);
-            } else {
-              console.log('Successfully auto-promoted user to admin in DB');
-            }
-          });
+        supabase.from('profiles').update({ role: 'admin' }).eq('id', userId).then(() => {});
       }
       
       if (profileRow.is_blocked) {
@@ -205,13 +166,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   };
-
   const refreshProfile = async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
       const p = await fetchProfileData(session.user.id);
       if (p && !p.isBlocked) {
-        setProfile(p);
+        setUser(session.user);
+              setProfile(p);
       }
     }
   };
@@ -230,15 +191,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (session?.user) {
-          setUser(session.user);
+           
           const p = await fetchProfileData(session.user.id);
           if (mounted) {
             if (p && !p.isBlocked) {
+              setUser(session.user);
               setProfile(p);
             } else {
               await supabase.auth.signOut();
               setUser(null);
               setProfile(null);
+              if (window.location.pathname !== '/login') {
+                window.location.href = '/login?suspended=true';
+              }
             }
           }
         } else {
@@ -268,15 +233,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         setAuthError(null);
         if (session?.user) {
-          setUser(session.user);
+           
           const p = await fetchProfileData(session.user.id);
           if (mounted) {
             if (p && !p.isBlocked) {
+              setUser(session.user);
               setProfile(p);
             } else {
               await supabase.auth.signOut();
               setUser(null);
               setProfile(null);
+              if (window.location.pathname !== '/login') {
+                window.location.href = '/login?suspended=true';
+              }
             }
           }
         } else {
@@ -321,7 +290,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await supabase.auth.signOut();
       throw new Error('ACCOUNT_SUSPENDED');
     }
-
     return data;
   };
 
