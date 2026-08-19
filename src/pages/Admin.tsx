@@ -51,6 +51,7 @@ export default function Admin() {
 
   // User Management extra states
   const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [userSortBy, setUserSortBy] = useState<'newest' | 'balance_high' | 'jobs_high'>('newest');
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [editBalanceValue, setEditBalanceValue] = useState<string>('');
   const [viewingUserDetails, setViewingUserDetails] = useState<any | null>(null);
@@ -791,16 +792,25 @@ export default function Admin() {
 
   const handleToggleBlock = async (usr: any) => {
     const newStatus = !usr.is_blocked;
+    const isUnblocking = usr.is_blocked && !newStatus;
+
     setActionLoading(true);
     try {
+      let updatePayload: any = { is_blocked: newStatus };
+      
+      if (isUnblocking) {
+         updatePayload.wallet_balance = Number(usr.wallet_balance || 0) - 20;
+         updatePayload.show_recovery_modal = true;
+      }
+
       const { error } = await supabase
         .from('profiles')
-        .update({ is_blocked: newStatus })
+        .update(updatePayload)
         .eq('id', usr.id);
 
       if (!error) {
-        setUsersData(usersData.map(u => u.id === usr.id ? { ...u, is_blocked: newStatus } : u));
-        showToast(newStatus ? 'User blocked successfully!' : 'User unblocked successfully!', 'success');
+        setUsersData(usersData.map(u => u.id === usr.id ? { ...u, ...updatePayload } : u));
+        showToast(newStatus ? 'User blocked successfully!' : 'User unblocked (৳20 recovery fee deducted)!', 'success');
       } else {
         showToast('Error updating status: ' + error.message, 'error');
       }
@@ -1474,17 +1484,28 @@ export default function Admin() {
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Search Bar & Total Users Count */}
             <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-slate-900 p-5 border border-slate-800 rounded-2xl shadow-lg">
-              <div className="relative w-full md:max-w-md">
-                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search users by email..."
-                  value={userSearchQuery}
-                  onChange={(e) => setUserSearchQuery(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition"
-                />
+              <div className="relative w-full flex flex-col sm:flex-row items-center gap-3">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search users by email..."
+                    value={userSearchQuery}
+                    onChange={(e) => setUserSearchQuery(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition"
+                  />
+                </div>
+                <select
+                  value={userSortBy}
+                  onChange={(e) => setUserSortBy(e.target.value as 'newest' | 'balance_high' | 'jobs_high')}
+                  className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer appearance-none outline-none w-full sm:w-auto"
+                >
+                  <option value="newest">Sort: Newest First</option>
+                  <option value="balance_high">Sort: Highest Balance</option>
+                  <option value="jobs_high">Sort: Most Completed Jobs</option>
+                </select>
               </div>
-              <div className="text-xs text-slate-400 font-bold self-start md:self-auto bg-slate-950 px-4 py-2 rounded-xl border border-slate-800">
+              <div className="text-xs text-slate-400 font-bold self-start md:self-auto bg-slate-950 px-4 py-2 rounded-xl border border-slate-800 shrink-0">
                 Total Registered Users: <span className="text-indigo-400 font-black text-sm ml-1">{usersData.length}</span>
               </div>
             </div>
@@ -1503,8 +1524,18 @@ export default function Admin() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/50">
-                    {usersData
+                    {[...usersData]
                       .filter(usr => usr.email?.toLowerCase().includes(userSearchQuery.toLowerCase()))
+                      .sort((a, b) => {
+                        if (userSortBy === 'balance_high') {
+                          return (Number(b.wallet_balance) || 0) - (Number(a.wallet_balance) || 0);
+                        } else if (userSortBy === 'jobs_high') {
+                          const aJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === a.id).length;
+                          const bJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === b.id).length;
+                          return bJobs - aJobs;
+                        }
+                        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+                      })
                       .map((usr) => (
                         <tr key={usr.id} className="hover:bg-slate-800/10 transition">
                           <td className="p-4">

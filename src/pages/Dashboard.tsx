@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, Mail, Facebook, Instagram, Gift, Users, UserCircle, Copy, Check, Loader2, ArrowUpRight, History as HistoryIcon, Briefcase, Send, MessageCircle, Calendar, Trophy } from 'lucide-react';
+import { LogOut, Mail, Facebook, Instagram, Gift, Users, UserCircle, Copy, Check, Loader2, ArrowUpRight, History as HistoryIcon, Briefcase, Send, MessageCircle, Calendar, Trophy, AlertTriangle, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 
@@ -21,7 +21,26 @@ export default function Dashboard() {
     referral_domain: 'tasktopmarketing.onrender.com'
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+
   const currentUser = user;
+
+  useEffect(() => {
+    if (profile?.show_recovery_modal) {
+      setShowRecoveryModal(true);
+    }
+  }, [profile?.show_recovery_modal]);
+
+  const handleCloseRecoveryModal = async () => {
+    setShowRecoveryModal(false);
+    if (currentUser?.id) {
+      try {
+        await supabase.from('profiles').update({ show_recovery_modal: false }).eq('id', currentUser.id);
+      } catch (e) {
+        console.error('Failed to dismiss recovery modal', e);
+      }
+    }
+  };
 
   useEffect(() => {
     const handleReferral = async () => {
@@ -273,6 +292,31 @@ export default function Dashboard() {
           <p className="text-xs font-bold text-slate-600">© 2026 Task Top Marketing. All Rights Reserved.</p>
         </div>
       </main>
+
+      {/* Recovery Modal */}
+      {showRecoveryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-slate-900 border border-rose-500/30 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
+            <div className="bg-rose-500/10 p-6 flex flex-col items-center justify-center text-center border-b border-rose-500/20">
+              <div className="w-16 h-16 bg-rose-500/20 rounded-full flex items-center justify-center mb-4 border border-rose-500/30 shadow-inner">
+                <AlertTriangle className="w-8 h-8 text-rose-400" />
+              </div>
+              <h2 className="text-xl font-black text-rose-400">একাউন্ট রিকভারি নোটিশ!</h2>
+            </div>
+            <div className="p-6 space-y-6">
+              <p className="text-sm font-bold text-slate-300 leading-relaxed text-center">
+                আপনার একাউন্টে কোনো একটি নিয়ম লঙ্ঘনের কারণে একাউন্টটি সাসপেন্ড করা হয়েছিলো। আপনি যে একজন রিয়েল ইউজার সেটি যাচাই করতে এবং একাউন্টটি পুনরায় সচল করার জন্য আপনার ব্যালেন্স থেকে ভেরিফিকেশন ফি হিসেবে ৳২০ কেটে নেওয়া হয়েছে (এটি অফেরতযোগ্য)। দয়া করে এখন থেকে সতর্কতা ও সঠিক নিয়মের সাথে কাজ জমা দিন।
+              </p>
+              <button
+                onClick={handleCloseRecoveryModal}
+                className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3.5 rounded-xl transition active:scale-95 shadow-lg shadow-rose-900/20 flex items-center justify-center gap-2"
+              >
+                আমি বুঝতে পেরেছি
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

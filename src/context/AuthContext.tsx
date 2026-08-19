@@ -11,6 +11,7 @@ export interface Profile {
   referredBy: string | null;
   phoneNumber: string;
   isBlocked?: boolean;
+  show_recovery_modal?: boolean;
 }
 
 interface AuthContextType {
@@ -103,7 +104,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             referralCode: newProfileObj.referral_code,
             referredBy: newProfileObj.referred_by,
             phoneNumber: newProfileObj.phone_number,
-            isBlocked: false
+            isBlocked: false,
+            show_recovery_modal: false
           };
         }
         return null;
@@ -146,7 +148,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           referralCode: profileRow.referral_code || '',
           referredBy: profileRow.referred_by || null,
           phoneNumber: profileRow.phone_number || '',
-          isBlocked: true
+          isBlocked: true,
+          show_recovery_modal: profileRow.show_recovery_modal || false
         };
       }
       
@@ -159,7 +162,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         referralCode: profileRow.referral_code || '',
         referredBy: profileRow.referred_by || null,
         phoneNumber: profileRow.phone_number || '',
-        isBlocked: false
+        isBlocked: false,
+        show_recovery_modal: profileRow.show_recovery_modal || false
       };
     } catch (e: any) {
       console.error('Error in fetchProfileData:', e);
