@@ -194,21 +194,23 @@ export default function MicroJob() {
     <div className="min-h-screen bg-slate-950 font-sans text-slate-100 pb-20 relative">
       <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-slate-900 to-transparent -z-10"></div>
       
-      <header className="p-6 sticky top-0 z-10 flex items-center justify-between backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
-        <div className="flex items-center gap-4">
-          <Link to="/" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
-          <h1 className="text-lg font-black text-white">Micro Jobs (মাইক্রো জব)</h1>
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <Link to="/" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
+            <h1 className="text-lg sm:text-xl font-black text-white">Micro Jobs (মাইক্রো জব)</h1>
+          </div>
+          <Link 
+            to="/history?filter=micro_job" 
+            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 border border-indigo-500/20 rounded-xl text-xs font-bold transition"
+          >
+            <History className="w-4 h-4" />
+            <span>হিস্টোরি (History)</span>
+          </Link>
         </div>
-        <Link 
-          to="/history?filter=micro_job" 
-          className="flex items-center gap-2 px-3.5 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 border border-indigo-500/20 rounded-xl text-xs font-bold transition"
-        >
-          <History className="w-4 h-4" />
-          <span>হিস্টোরি (History)</span>
-        </Link>
       </header>
 
-      <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
+      <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-7xl mx-auto">
         {loading ? (
           <div className="flex justify-center p-12">
             <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
@@ -217,18 +219,19 @@ export default function MicroJob() {
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="text-center p-12 bg-slate-900 border border-slate-850 rounded-[2rem] shadow-xl"
+            className="max-w-xl mx-auto text-center p-12 bg-slate-900 border border-slate-850 rounded-[2rem] shadow-xl"
           >
             <p className="text-slate-400 font-medium text-lg">আপাতত মাইক্রো জব এর কাজ নেই, সামনে আসছে...</p>
           </motion.div>
         ) : (
-          jobs.map((job, idx) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 items-start">
+          {jobs.map((job, idx) => (
             <motion.div 
               key={job.id} 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.1 }}
-              className="bg-slate-900 border border-slate-800 rounded-[2rem] p-6 shadow-xl"
+              transition={{ delay: idx * 0.05 }}
+              className="bg-slate-900 border border-slate-800 rounded-[2rem] p-6 shadow-xl flex flex-col justify-between h-full"
             >
               <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4 mb-4">
                 <div>
@@ -334,7 +337,8 @@ export default function MicroJob() {
                 </button>
               </form>
             </motion.div>
-          ))
+          ))}
+          </div>
         )}
       </div>
     </div>

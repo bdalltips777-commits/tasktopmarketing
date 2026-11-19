@@ -242,246 +242,260 @@ export default function Login() {
       <div className="absolute top-10 left-10 w-72 h-72 rounded-full bg-indigo-500/10 blur-[120px] z-0 animate-pulse"></div>
       <div className="absolute bottom-10 right-10 w-96 h-96 rounded-full bg-emerald-500/10 blur-[150px] z-0 animate-pulse" style={{ animationDuration: '8s' }}></div>
 
-      <main className="relative z-10 w-full max-w-4xl my-auto">
+      <main className="relative z-10 w-full max-w-7xl my-auto">
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, ease: "easeOut" }}
-          className="bg-slate-900/80 backdrop-blur-2xl border border-slate-800/80 shadow-2xl rounded-[2.5rem] p-6 sm:p-10 md:p-12 text-center overflow-hidden relative"
+          className="bg-slate-900/80 backdrop-blur-2xl border border-slate-800/80 shadow-2xl rounded-[2.5rem] p-6 sm:p-10 lg:p-12 overflow-hidden relative"
         >
           {/* Subtle neon light on top edge */}
           <div className="absolute top-0 left-1/4 right-1/4 h-[2px] bg-gradient-to-r from-transparent via-indigo-500 to-transparent"></div>
 
-          {/* Top Bangladeshi Trust Badges */}
-          <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-500/30 shadow-sm backdrop-blur-md">
-              <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-              <span className="text-xs font-bold text-emerald-300">🇧🇩 ১০০% বিশ্বস্ত বাংলাদেশি প্ল্যাটফর্ম</span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left Column: Logo, Hero, Services & Trust Highlights */}
+            <div className="lg:col-span-7 text-center lg:text-left space-y-6">
+              {/* Brand Logo + Trust Badges */}
+              <div className="flex flex-col sm:flex-row items-center lg:items-center gap-4 justify-center lg:justify-start">
+                <img
+                  src="/assets/aistudio/Screenshot_2026-11-14-07-47-39-96_40deb401b9ffe8e1df2f1cc5ba480b12_9ab8eee9.jpg"
+                  alt="Task Top Marketing Logo"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-amber-400/40 shadow-2xl shrink-0"
+                />
+                <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2">
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-500/30 shadow-sm backdrop-blur-md">
+                    <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span className="text-xs font-bold text-emerald-300">🇧🇩 ১০০% বিশ্বস্ত বাংলাদেশি প্ল্যাটফর্ম</span>
+                  </div>
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-950/80 border border-indigo-500/30 shadow-sm backdrop-blur-md">
+                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+                    <span className="text-xs font-bold text-indigo-300">সুপারফাস্ট অটোমেটিক পেমেন্ট</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h1 className="text-3xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-200 to-slate-100 tracking-tight leading-tight mb-2">
+                  Task Top Marketing
+                </h1>
+                <h2 className="text-xl sm:text-3xl font-extrabold text-indigo-400 mb-3">
+                  টাস্ক টপ মার্কেটিং
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed max-w-2xl mx-auto lg:mx-0">
+                  আমাদের সাথে যুক্ত হয়ে ঘরে বসেই নিশ্চিত আয় করুন। জিমেইল, ফেসবুক ও ইনস্টাগ্রাম অ্যাকাউন্ট বিক্রি করে বিশ্বস্ততার সাথে পেমেন্ট বুঝে নিন।
+                </p>
+              </div>
+
+              {/* Service items grid */}
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-3">আমাদের প্রধান সার্ভিস ও কাজের মাধ্যম সমূহ</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {platforms.map((p, idx) => {
+                    const Icon = p.icon;
+                    return (
+                      <motion.div
+                        key={p.name}
+                        initial={{ opacity: 0, y: 15 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: idx * 0.05 }}
+                        whileHover={{ y: -4, scale: 1.03 }}
+                        className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-800/40 border border-slate-700/50 hover:bg-slate-800/70 hover:border-indigo-500/30 transition-all duration-300 text-center"
+                      >
+                        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${p.color} text-white flex items-center justify-center shadow-md mb-2`}>
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <span className="text-xs font-extrabold text-white mb-0.5">{p.name}</span>
+                        <span className="text-[10px] text-slate-400 font-bold">{p.text}</span>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Key trust bullets container */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left bg-slate-950/50 p-5 rounded-3xl border border-slate-800/50">
+                <div className="flex items-center gap-2.5 text-slate-200">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold">ইনস্ট্যান্ট বিকাশ ও নগদ পেমেন্ট</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-slate-200">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold">মিনিমাম উইথড্র মাত্র ৫০ টাকা (৳৫০)</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-slate-200">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold">১২-২৪ ঘণ্টার মধ্যে নিশ্চিত পেমেন্ট</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-slate-200">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold">১০০% সিকিউরড অ্যাকাউন্ট ডিলিং</span>
+                </div>
+              </div>
             </div>
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-950/80 border border-indigo-500/30 shadow-sm backdrop-blur-md">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="text-xs font-bold text-indigo-300">সুপারফাস্ট অটোমেটিক পেমেন্ট</span>
-            </div>
-          </div>
 
-          {/* Heading with gorgeous typography and Bangladesh touch */}
-          <h1 className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-indigo-200 to-slate-100 tracking-tight leading-tight mb-2">
-            Task Top Marketing
-          </h1>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-indigo-400 mb-6 flex items-center justify-center gap-2">
-            টাস্ক টপ মার্কেটিং
-          </h2>
+            {/* Right Column: Authentication Form Block */}
+            <div className="lg:col-span-5">
+              <div className="w-full max-w-md mx-auto bg-slate-950/70 border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-xl text-left">
+                <h3 className="text-lg font-black text-white mb-6 text-center border-b border-slate-800 pb-3 flex items-center justify-center gap-2">
+                  {isRegister ? 'নতুন অ্যাকাউন্ট খুলুন (Sign Up)' : 'লগইন করুন (Log In)'}
+                </h3>
 
-          <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed max-w-2xl mx-auto mb-8">
-            আমাদের সাথে যুক্ত হয়ে ঘরে বসেই নিশ্চিত আয় করুন। জিমেইল, ফেসবুক ও ইনস্টাগ্রাম অ্যাকাউন্ট বিক্রি করে বিশ্বস্ততার সাথে পেমেন্ট বুঝে নিন।
-          </p>
-
-          {/* Authentication Form Block */}
-          <div className="max-w-md mx-auto mb-10 bg-slate-950/60 border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-xl text-left">
-            <h3 className="text-lg font-black text-white mb-6 text-center border-b border-slate-800 pb-3 flex items-center justify-center gap-2">
-              {isRegister ? 'নতুন অ্যাকাউন্ট খুলুন (Sign Up)' : 'লগইন করুন (Log In)'}
-            </h3>
-
-            {error && (
-              <div className="mb-4 p-4 bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold rounded-xl space-y-2">
-                <div>{error}</div>
-                {(error.toLowerCase().includes('confirm') || error.toLowerCase().includes('ভেরিফাই')) && (
-                  <div className="mt-3 pt-3 border-t border-rose-500/20 text-slate-300 font-normal space-y-2">
-                    <p className="text-yellow-400 font-black">🛠️ ডেভেলপারদের জন্য সমাধান (Quick Fix for Developer):</p>
-                    <p>সরাসরি ইমেইল ও পাসওয়ার্ড দিয়ে তাৎক্ষণিক অ্যাকাউন্ট তৈরি ও লগইনের জন্য নিচের কাজগুলো করুন:</p>
-                    <ol className="list-decimal list-inside pl-1 space-y-1 text-[11px]">
-                      <li>আপনার <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer" className="text-indigo-400 underline hover:text-indigo-300 font-bold">Supabase Dashboard</a>-এ প্রবেশ করুন।</li>
-                      <li>বাম পাশের মেনু থেকে <strong className="text-white">Authentication</strong>-এ যান।</li>
-                      <li>মেনু থেকে <strong className="text-white">Providers</strong> এবং তারপর <strong className="text-white">Email</strong> নির্বাচন করুন।</li>
-                      <li>সেখান থেকে <strong className="text-amber-400 font-bold">"Confirm email"</strong> অপশনটি <strong className="text-rose-400 font-bold">বন্ধ (Disable)</strong> করে দিন।</li>
-                      <li>নিচে স্ক্রল করে <strong className="text-white">Save</strong> বাটনে ক্লিক করুন। এরপর সরাসরি যেকোনো ইমেইল দিয়ে ইনস্ট্যান্ট লগইন কাজ করবে!</li>
-                    </ol>
+                {error && (
+                  <div className="mb-4 p-4 bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold rounded-xl space-y-2">
+                    <div>{error}</div>
+                    {(error.toLowerCase().includes('confirm') || error.toLowerCase().includes('ভেরিফাই')) && (
+                      <div className="mt-3 pt-3 border-t border-rose-500/20 text-slate-300 font-normal space-y-2">
+                        <p className="text-yellow-400 font-black">🛠️ ডেভেলপারদের জন্য সমাধান (Quick Fix for Developer):</p>
+                        <p>সরাসরি ইমেইল ও পাসওয়ার্ড দিয়ে তাৎক্ষণিক অ্যাকাউন্ট তৈরি ও লগইনের জন্য নিচের কাজগুলো করুন:</p>
+                        <ol className="list-decimal list-inside pl-1 space-y-1 text-[11px]">
+                          <li>আপনার <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer" className="text-indigo-400 underline hover:text-indigo-300 font-bold">Supabase Dashboard</a>-এ প্রবেশ করুন।</li>
+                          <li>বাম পাশের মেনু থেকে <strong className="text-white">Authentication</strong>-এ যান।</li>
+                          <li>মেনু থেকে <strong className="text-white">Providers</strong> এবং তারপর <strong className="text-white">Email</strong> নির্বাচন করুন।</li>
+                          <li>সেখান থেকে <strong className="text-amber-400 font-bold">"Confirm email"</strong> অপশনটি <strong className="text-rose-400 font-bold">বন্ধ (Disable)</strong> করে দিন।</li>
+                          <li>নিচে স্ক্রল করে <strong className="text-white">Save</strong> বাটনে ক্লিক করুন। এরপর সরাসরি যেকোনো ইমেইল দিয়ে ইনস্ট্যান্ট লগইন কাজ করবে!</li>
+                        </ol>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {success && (
-              <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold rounded-xl">
-                {success}
-              </div>
-            )}
-
-            <form onSubmit={handleAuth} className="space-y-4">
-              {isRegister && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1.5">সম্পূর্ণ নাম (Full Name)</label>
-                  <div className="relative">
-                    <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
-                      <User className="w-4 h-4" />
-                    </span>
-                    <input 
-                      type="text" 
-                      required
-                      value={fullName}
-                      onChange={e => setFullName(e.target.value)}
-                      placeholder="আপনার নাম লিখুন"
-                      className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
-                    />
+                {success && (
+                  <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold rounded-xl">
+                    {success}
                   </div>
-                </div>
-              )}
+                )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1.5">ইমেইল ঠিকানা (Email Address)</label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
-                    <Mail className="w-4 h-4" />
-                  </span>
-                  <input 
-                    type="email" 
-                    required
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    placeholder="Email address"
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
-                  />
-                </div>
-              </div>
+                <form onSubmit={handleAuth} className="space-y-4">
+                  {isRegister && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 mb-1.5">সম্পূর্ণ নাম (Full Name)</label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
+                          <User className="w-4 h-4" />
+                        </span>
+                        <input 
+                          type="text" 
+                          required
+                          value={fullName}
+                          onChange={e => setFullName(e.target.value)}
+                          placeholder="আপনার নাম লিখুন"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
+                        />
+                      </div>
+                    </div>
+                  )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1.5">পাসওয়ার্ড (Password)</label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
-                    <Lock className="w-4 h-4" />
-                  </span>
-                  <input 
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    minLength={6}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-12 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
-                  />
-                  <button 
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-500 hover:text-slate-300"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {isRegister && (
-                <>
                   <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1.5">পাসওয়ার্ড নিশ্চিত করুন (Confirm Password)</label>
+                    <label className="block text-xs font-bold text-slate-400 mb-1.5">ইমেইল ঠিকানা (Email Address)</label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
+                        <Mail className="w-4 h-4" />
+                      </span>
+                      <input 
+                        type="email" 
+                        required
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        placeholder="Email address"
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1.5">পাসওয়ার্ড (Password)</label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
                         <Lock className="w-4 h-4" />
                       </span>
                       <input 
-                        type={showConfirmPassword ? 'text' : 'password'}
+                        type={showPassword ? 'text' : 'password'}
                         required
-                        value={confirmPassword}
-                        onChange={e => setConfirmPassword(e.target.value)}
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
                         placeholder="••••••••"
+                        minLength={6}
                         className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-12 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
                       />
                       <button 
                         type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        onClick={() => setShowPassword(!showPassword)}
                         className="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-500 hover:text-slate-300"
                       >
-                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1.5">রেফার কোড (Referral Code) - Optional</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
-                        <Users className="w-4 h-4" />
-                      </span>
-                      <input 
-                        type="text" 
-                        value={referralCode}
-                        onChange={e => setReferralCode(e.target.value)}
-                        placeholder="Referred by"
-                        className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold uppercase"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
 
-              <button 
-                type="submit" 
-                disabled={loading} 
-                className="w-full flex items-center justify-center gap-2 py-3.5 mt-2 rounded-xl text-xs sm:text-sm font-black text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-lg disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : isRegister ? 'অ্যাকাউন্ট তৈরি করুন' : 'লগইন করুন'}
-              </button>
-            </form>
+                  {isRegister && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 mb-1.5">পাসওয়ার্ড নিশ্চিত করুন (Confirm Password)</label>
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
+                            <Lock className="w-4 h-4" />
+                          </span>
+                          <input 
+                            type={showConfirmPassword ? 'text' : 'password'}
+                            required
+                            value={confirmPassword}
+                            onChange={e => setConfirmPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-12 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold"
+                          />
+                          <button 
+                            type="button"
+                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                            className="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-500 hover:text-slate-300"
+                          >
+                            {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 mb-1.5">রেফার কোড (Referral Code) - Optional</label>
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500">
+                            <Users className="w-4 h-4" />
+                          </span>
+                          <input 
+                            type="text" 
+                            value={referralCode}
+                            onChange={e => setReferralCode(e.target.value)}
+                            placeholder="Referred by"
+                            className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-xs sm:text-sm text-slate-100 focus:border-indigo-500 outline-none transition font-bold uppercase"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
 
-            <div className="mt-6 text-center border-t border-slate-800 pt-4">
-              <button 
-                onClick={() => {
-                  setIsRegister(!isRegister);
-                  setError('');
-                  setSuccess('');
-                }}
-                className="text-xs font-bold text-indigo-400 hover:text-indigo-300 transition"
-              >
-                {isRegister ? 'আগে থেকে অ্যাকাউন্ট আছে? লগইন করুন' : 'অ্যাকাউন্ট নেই? সাইন আপ করুন'}
-              </button>
-            </div>
-          </div>
-
-          {/* Service items beautiful grid representation */}
-          <div className="mb-10">
-            <p className="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-4">আমাদের প্রধান সার্ভিস ও কাজের মাধ্যম সমূহ</p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {platforms.map((p, idx) => {
-                const Icon = p.icon;
-                return (
-                  <motion.div
-                    key={p.name}
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    whileHover={{ y: -4, scale: 1.03 }}
-                    className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-800/40 border border-slate-700/50 hover:bg-slate-800/70 hover:border-indigo-500/30 transition-all duration-300"
+                  <button 
+                    type="submit" 
+                    disabled={loading} 
+                    className="w-full flex items-center justify-center gap-2 py-3.5 mt-2 rounded-xl text-xs sm:text-sm font-black text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-lg disabled:opacity-50"
                   >
-                    <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${p.color} text-white flex items-center justify-center shadow-md mb-2`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-xs font-extrabold text-white mb-0.5">{p.name}</span>
-                    <span className="text-[10px] text-slate-400 font-bold">{p.text}</span>
-                  </motion.div>
-                );
-              })}
-            </div>
-          </div>
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : isRegister ? 'অ্যাকাউন্ট তৈরি করুন' : 'লগইন করুন'}
+                  </button>
+                </form>
 
-          {/* Key trust bullets container */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto mb-10 text-left bg-slate-950/50 p-5 rounded-3xl border border-slate-800/50">
-            <div className="flex items-center gap-2.5 text-slate-200">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span className="text-xs sm:text-sm font-bold">ইনস্ট্যান্ট বিকাশ ও নগদ পেমেন্ট</span>
-            </div>
-            <div className="flex items-center gap-2.5 text-slate-200">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span className="text-xs sm:text-sm font-bold">মিনিমাম উইথড্র মাত্র ৫০ টাকা (৳৫০)</span>
-            </div>
-            <div className="flex items-center gap-2.5 text-slate-200">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span className="text-xs sm:text-sm font-bold">১২-২৪ ঘণ্টার মধ্যে নিশ্চিত পেমেন্ট</span>
-            </div>
-            <div className="flex items-center gap-2.5 text-slate-200">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span className="text-xs sm:text-sm font-bold">১০০% সিকিউরড অ্যাকাউন্ট ডিলিং</span>
+                <div className="mt-6 text-center border-t border-slate-800 pt-4">
+                  <button 
+                    onClick={() => {
+                      setIsRegister(!isRegister);
+                      setError('');
+                      setSuccess('');
+                    }}
+                    className="text-xs font-bold text-indigo-400 hover:text-indigo-300 transition"
+                  >
+                    {isRegister ? 'আগে থেকে অ্যাকাউন্ট আছে? লগইন করুন' : 'অ্যাকাউন্ট নেই? সাইন আপ করুন'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           
-          <div className="pt-8 border-t border-slate-800/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400 font-bold">
+          <div className="mt-8 pt-6 border-t border-slate-800/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400 font-bold">
             <span className="flex items-center gap-1.5"><Globe className="w-3.5 h-3.5 text-indigo-400" /> ১০০% বিশ্বস্ত ও নিরাপদ আর্নিং সাইট</span>
             <span className="flex items-center gap-1.5"><Wallet className="w-3.5 h-3.5 text-indigo-400" /> মিনিমাম উইথড্র মাত্র ৫০ টাকা</span>
           </div>
@@ -489,7 +503,7 @@ export default function Login() {
       </main>
 
       {/* Footer */}
-      <footer className="relative z-10 w-full max-w-4xl mt-auto pb-6 flex items-center justify-center gap-4 text-xs font-bold text-slate-500">
+      <footer className="relative z-10 w-full max-w-7xl mt-auto pb-6 flex items-center justify-center gap-4 text-xs font-bold text-slate-500">
         <button onClick={() => setShowTermsModal(true)} className="hover:text-slate-300 transition">Terms &amp; Conditions (শর্তাবলী)</button>
         <span>•</span>
         <button onClick={() => setShowPrivacyModal(true)} className="hover:text-slate-300 transition">Privacy Policy (গোপনীয়তা নীতি)</button>

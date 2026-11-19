@@ -1,0 +1,20 @@
+-- Supabase PostgREST Row Limit Explanation & Database Setting
+--
+-- Why did users beyond 1000 disappear?
+-- By default, Supabase's PostgREST API restricts single queries to a maximum of 1,000 rows (`max-rows = 1000`).
+-- We have already fixed this in the React/Next.js frontend using automated iterative chunking (.range(0, 999), .range(1000, 1999), etc.),
+-- so ALL users will now load and be fully controllable from the Admin Panel regardless of how many users exist.
+--
+-- (Optional) If you also want Supabase PostgREST to return up to 10,000 rows in a single query directly, 
+-- you can configure it in your Supabase Dashboard or run:
+--
+-- Option 1 (Recommended via Supabase Dashboard):
+-- 1. Go to your Supabase Project Dashboard
+-- 2. Open Project Settings -> API
+-- 3. Find "Max Rows" (default is 1000) and change it to 5000 or 10000
+-- 4. Click Save
+--
+-- Option 2 (SQL for PostgREST):
+-- ALTER ROLE authenticator SET pgrst.db_max_rows = 10000;
+-- ALTER ROLE anon SET pgrst.db_max_rows = 10000;
+-- NOTIFY pgrst, 'reload config';

@@ -134,21 +134,23 @@ export default function History() {
 
   return (
     <div className="min-h-screen bg-slate-950 font-sans text-slate-100 pb-20">
-      <header className="p-6 sticky top-0 z-10 flex items-center gap-4 backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
-        <Link to={filter ? -1 as any : "/"} className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
-        <h1 className="text-lg font-black text-white">{getTitle()}</h1>
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center gap-4">
+          <Link to={filter ? -1 as any : "/"} className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
+          <h1 className="text-lg sm:text-xl font-black text-white">{getTitle()}</h1>
+        </div>
       </header>
 
-      <div className="p-4 sm:p-6 max-w-lg mx-auto space-y-4">
+      <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-7xl mx-auto space-y-6">
         {/* Category Filter Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap pb-2 scrollbar-none">
           {filterTabs.map((tab) => {
             const isActive = filter === tab.value || (!filter && tab.value === null);
             return (
               <Link
                 key={tab.label}
                 to={tab.value ? `/history?filter=${tab.value}` : '/history'}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition border ${
+                className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition border ${
                   isActive
                     ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
                     : 'bg-slate-900 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-200'
@@ -165,11 +167,12 @@ export default function History() {
             <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
           </div>
         ) : items.length === 0 ? (
-          <div className="text-center p-12 bg-slate-900 border border-slate-850 rounded-2xl">
+          <div className="max-w-xl mx-auto text-center p-12 bg-slate-900 border border-slate-850 rounded-2xl">
             <p className="text-slate-400">কোনো হিস্টোরি পাওয়া যায়নি।</p>
           </div>
         ) : (
-          items.map((item) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+          {items.map((item) => {
             const isSub = item.itemCategory === 'submission';
             const isMicro = item.itemCategory === 'micro_job';
             const isDaily = item.itemCategory === 'daily_job';
@@ -244,7 +247,8 @@ export default function History() {
                 </div>
               </div>
             );
-          })
+          })}
+          </div>
         )}
       </div>
     </div>

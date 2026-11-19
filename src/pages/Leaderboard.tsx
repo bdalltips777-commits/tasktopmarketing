@@ -73,22 +73,24 @@ export default function Leaderboard() {
       <div className="absolute top-[-10%] left-[-10%] w-[120%] h-[500px] bg-[radial-gradient(ellipse_at_top,rgba(234,179,8,0.15),transparent_70%)] -z-10 pointer-events-none"></div>
       <div className="absolute top-20 left-1/4 w-96 h-96 bg-yellow-500/5 blur-[120px] rounded-full -z-10 animate-pulse pointer-events-none"></div>
 
-      <header className="p-6 sticky top-0 z-40 flex items-center justify-between backdrop-blur-xl bg-slate-950/70 border-b border-slate-900/80 shadow-sm">
-        <div className="flex items-center gap-4">
-          <Link to="/dashboard" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition active:scale-95">
-            <ArrowLeft className="w-5 h-5 text-slate-300" />
-          </Link>
-          <div className="flex flex-col">
-            <h1 className="text-xl font-black text-white flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-yellow-500" /> 
-              Leaderboard
-            </h1>
-            <p className="text-[10px] text-yellow-500/80 uppercase tracking-widest font-bold">Top Referrers</p>
+      <header className="sticky top-0 z-40 backdrop-blur-xl bg-slate-950/70 border-b border-slate-900/80 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <Link to="/dashboard" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition active:scale-95">
+              <ArrowLeft className="w-5 h-5 text-slate-300" />
+            </Link>
+            <div className="flex flex-col">
+              <h1 className="text-xl font-black text-white flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-yellow-500" /> 
+                Leaderboard
+              </h1>
+              <p className="text-[10px] text-yellow-500/80 uppercase tracking-widest font-bold">Top Referrers</p>
+            </div>
           </div>
         </div>
       </header>
 
-      <div className="px-4 sm:px-6 pt-8 pb-12 max-w-3xl mx-auto space-y-4">
+      <div className="px-4 sm:px-6 lg:px-8 pt-8 pb-12 max-w-6xl mx-auto space-y-6">
         {loading ? (
           <div className="flex flex-col items-center justify-center p-20 gap-4">
             <Loader2 className="w-10 h-10 animate-spin text-yellow-500" />
@@ -98,7 +100,7 @@ export default function Leaderboard() {
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="text-center p-12 bg-slate-900/50 backdrop-blur-md border border-slate-800 rounded-[2.5rem] shadow-2xl relative overflow-hidden"
+            className="max-w-xl mx-auto text-center p-12 bg-slate-900/50 backdrop-blur-md border border-slate-800 rounded-[2.5rem] shadow-2xl relative overflow-hidden"
           >
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.03),transparent)]"></div>
             <Trophy className="w-20 h-20 text-slate-700 mx-auto mb-6" />
@@ -108,7 +110,7 @@ export default function Leaderboard() {
             </p>
           </motion.div>
         ) : (
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
             {leaders.map((leader, idx) => {
               const isFirst = idx === 0;
               const isSecond = idx === 1;
@@ -141,8 +143,8 @@ export default function Leaderboard() {
                   key={leader.id} 
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.08, type: "spring", stiffness: 300, damping: 24 }}
-                  className={`relative overflow-hidden rounded-[2rem] border ${borderColor} ${cardBg} ${shadow} backdrop-blur-xl transition-all hover:scale-[1.02] cursor-default`}
+                  transition={{ delay: idx * 0.05, type: "spring", stiffness: 300, damping: 24 }}
+                  className={`${isFirst ? 'md:col-span-2 lg:col-span-3' : ''} relative overflow-hidden rounded-[2rem] border ${borderColor} ${cardBg} ${shadow} backdrop-blur-xl transition-all hover:scale-[1.01] cursor-default`}
                 >
                   {isFirst && (
                     <>

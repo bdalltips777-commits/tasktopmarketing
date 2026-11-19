@@ -1,10 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Link } from 'react-router-dom';
-import { getWithdrawalFee } from './Withdraw';
 import { formatDateTime } from '../lib/dateUtils';
+import WithdrawControlPanel from '../components/WithdrawControlPanel';
+import {
+  WithdrawSettingsConfig,
+  WithdrawMethodName,
+  DEFAULT_WITHDRAW_SETTINGS,
+  loadWithdrawSettings,
+  saveWithdrawSettings,
+  getFeeForAmount,
+} from '../lib/withdrawConfig';
 
 export default function Admin() {
   const { user, profile } = useAuth();
@@ -51,7 +59,11 @@ export default function Admin() {
 
   // User Management extra states
   const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [userSortBy, setUserSortBy] = useState<'newest' | 'balance_high' | 'jobs_high'>('newest');
+  const [userSortBy, setUserSortBy] = useState<'newest' | 'oldest' | 'balance_high' | 'balance_low' | 'jobs_high' | 'blocked_first'>('newest');
+  const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
+  const [userPage, setUserPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState<number>(50);
+  const [isRefreshingUsers, setIsRefreshingUsers] = useState(false);
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [editBalanceValue, setEditBalanceValue] = useState<string>('');
   const [viewingUserDetails, setViewingUserDetails] = useState<any | null>(null);
@@ -63,6 +75,11 @@ export default function Admin() {
   });
   const [savingRules, setSavingRules] = useState(false);
 
+  // Withdraw Method & Limit Control states
+  const [withdrawSettings, setWithdrawSettings] = useState<WithdrawSettingsConfig>(DEFAULT_WITHDRAW_SETTINGS);
+  const [savingWithdrawSettings, setSavingWithdrawSettings] = useState(false);
+  const [showWithdrawControlsInTab, setShowWithdrawControlsInTab] = useState(false);
+
   // Confirmation modal states
   const [userToBlock, setUserToBlock] = useState<any | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -71,6 +88,49 @@ export default function Admin() {
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  // Fetch ALL users through iterative range pagination to bypass Supabase PostgREST default 1000 rows limit
+  const fetchAllUsersData = async () => {
+    setIsRefreshingUsers(true);
+    try {
+      let allUsers: any[] = [];
+      let userFrom = 0;
+      const userBatchSize = 1000;
+      let hasMoreUsers = true;
+
+      while (hasMoreUsers) {
+        const { data: userChunk, error: uErr } = await supabase
+          .from('profiles')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(userFrom, userFrom + userBatchSize - 1);
+
+        if (uErr) {
+          console.error('Error fetching users chunk:', uErr);
+          break;
+        }
+
+        if (userChunk && userChunk.length > 0) {
+          allUsers = allUsers.concat(userChunk);
+          if (userChunk.length < userBatchSize) {
+            hasMoreUsers = false;
+          } else {
+            userFrom += userBatchSize;
+          }
+        } else {
+          hasMoreUsers = false;
+        }
+      }
+
+      setUsersData(allUsers);
+      return allUsers;
+    } catch (e) {
+      console.error('Error in fetchAllUsersData:', e);
+      return [];
+    } finally {
+      setIsRefreshingUsers(false);
+    }
   };
 
   useEffect(() => {
@@ -90,9 +150,16 @@ export default function Admin() {
       const { data: rulesData } = await supabase.from('page_rules').select('*');
       if (rulesData) {
         const rulesMap: any = { gmail: '', facebook: '', instagram: '' };
-        rulesData.forEach(r => { rulesMap[r.page_type] = r.rules_text; });
+        rulesData.forEach(r => {
+          if (r.page_type === 'gmail' || r.page_type === 'facebook' || r.page_type === 'instagram') {
+            rulesMap[r.page_type] = r.rules_text;
+          }
+        });
         setPageRules(rulesMap);
       }
+
+      const loadedWithdrawCfg = await loadWithdrawSettings();
+      setWithdrawSettings(loadedWithdrawCfg);
 
       let allSubmissions: any[] = [];
       
@@ -261,13 +328,38 @@ export default function Admin() {
       mappedSubs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setSubmissions(mappedSubs);
 
-      const { data: wData, error: wErr } = await supabase
-        .from('withdrawals')
-        .select(`*, profiles (id, full_name, email, phone_number)`)
-        .order('created_at', { ascending: false });
+      // Fetch all withdrawals via range pagination so 1000+ records are not cut off
+      let allWiths: any[] = [];
+      let wFrom = 0;
+      const wBatchSize = 1000;
+      let hasMoreW = true;
 
-      if (wData && !wErr) {
-        const mappedWiths = wData.map((w: any) => ({
+      while (hasMoreW) {
+        const { data: wChunk, error: wErr } = await supabase
+          .from('withdrawals')
+          .select(`*, profiles (id, full_name, email, phone_number)`)
+          .order('created_at', { ascending: false })
+          .range(wFrom, wFrom + wBatchSize - 1);
+
+        if (wErr) {
+          console.error('Error fetching withdrawals batch:', wErr);
+          break;
+        }
+
+        if (wChunk && wChunk.length > 0) {
+          allWiths = allWiths.concat(wChunk);
+          if (wChunk.length < wBatchSize) {
+            hasMoreW = false;
+          } else {
+            wFrom += wBatchSize;
+          }
+        } else {
+          hasMoreW = false;
+        }
+      }
+
+      if (allWiths.length > 0) {
+        const mappedWiths = allWiths.map((w: any) => ({
           id: w.id,
           user_id: w.user_id,
           amount: w.amount,
@@ -283,8 +375,9 @@ export default function Admin() {
         }));
         setWithdrawals(mappedWiths);
       }
-      const { data: usersResponse } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
-      if (usersResponse) setUsersData(usersResponse);
+
+      // Fetch all users bypassing the 1000 limit
+      await fetchAllUsersData();
 
       const { data: jobsResponse } = await supabase.from('micro_jobs').select('*').order('created_at', { ascending: false });
       if (jobsResponse) setMicroJobs(jobsResponse);
@@ -376,6 +469,23 @@ export default function Admin() {
     }
   };
 
+  const handleSaveWithdrawSettings = async (configToSave?: WithdrawSettingsConfig) => {
+    const targetConfig = configToSave || withdrawSettings;
+    setSavingWithdrawSettings(true);
+    try {
+      const res = await saveWithdrawSettings(targetConfig);
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to save withdraw settings');
+      }
+      showToast('বিকাশ ও নগদ উইথড্র কন্ট্রোল সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving withdraw settings: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingWithdrawSettings(false);
+    }
+  };
+
   const saveSettings = async () => {
     setSaving(true);
     try {
@@ -413,11 +523,13 @@ export default function Admin() {
           delete (payload as any).gmail_status;
           const { error: fallbackError } = await supabase.from('system_settings').upsert(payload);
           if (fallbackError) throw new Error(fallbackError.message);
+          await saveWithdrawSettings(withdrawSettings);
           showToast('Settings saved! (Note: run SUPABASE_SETUP.sql to update columns)', 'success');
           return;
         }
         throw new Error(error.message);
       }
+      await saveWithdrawSettings(withdrawSettings);
       showToast('Settings saved successfully!', 'success');
     } catch (e: any) {
       console.error(e);
@@ -869,6 +981,68 @@ export default function Admin() {
     }
   };
 
+  // Reset page when search, filter, sort, or page size changes
+  useEffect(() => {
+    setUserPage(1);
+  }, [userSearchQuery, userSortBy, userStatusFilter, userPageSize]);
+
+  // Filtered and sorted users
+  const processedUsers = React.useMemo(() => {
+    let list = [...usersData];
+
+    // Status filter
+    if (userStatusFilter === 'active') {
+      list = list.filter(u => !u.is_blocked);
+    } else if (userStatusFilter === 'blocked') {
+      list = list.filter(u => u.is_blocked);
+    }
+
+    // Search query across email, full_name, phone_number, and id
+    if (userSearchQuery.trim()) {
+      const q = userSearchQuery.toLowerCase().trim();
+      list = list.filter(usr => {
+        const email = (usr.email || '').toLowerCase();
+        const name = (usr.full_name || '').toLowerCase();
+        const phone = (usr.phone_number || '').toLowerCase();
+        const id = (usr.id || '').toLowerCase();
+        return email.includes(q) || name.includes(q) || phone.includes(q) || id.includes(q);
+      });
+    }
+
+    // Sorting
+    list.sort((a, b) => {
+      if (userSortBy === 'balance_high') {
+        return (Number(b.wallet_balance) || 0) - (Number(a.wallet_balance) || 0);
+      } else if (userSortBy === 'balance_low') {
+        return (Number(a.wallet_balance) || 0) - (Number(b.wallet_balance) || 0);
+      } else if (userSortBy === 'jobs_high') {
+        const aJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === a.id).length;
+        const bJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === b.id).length;
+        return bJobs - aJobs;
+      } else if (userSortBy === 'oldest') {
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      } else if (userSortBy === 'blocked_first') {
+        if (a.is_blocked === b.is_blocked) {
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        }
+        return a.is_blocked ? -1 : 1;
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+
+    return list;
+  }, [usersData, userStatusFilter, userSearchQuery, userSortBy, submissions]);
+
+  const totalUsersCount = processedUsers.length;
+  const isAllPages = userPageSize >= 999999;
+  const totalPages = isAllPages ? 1 : Math.max(1, Math.ceil(totalUsersCount / userPageSize));
+  const currentPage = Math.min(Math.max(1, userPage), totalPages);
+
+  const paginatedUsers = React.useMemo(() => {
+    if (isAllPages) return processedUsers;
+    const startIndex = (currentPage - 1) * userPageSize;
+    return processedUsers.slice(startIndex, startIndex + userPageSize);
+  }, [processedUsers, currentPage, userPageSize, isAllPages]);
 
   if (loading) {
 
@@ -935,10 +1109,14 @@ export default function Admin() {
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
       {/* Header */}
       <div className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center gap-3">
-              <Shield className="w-6 h-6 text-indigo-400" />
+              <img
+                src="/assets/aistudio/Screenshot_2026-11-14-07-47-39-96_40deb401b9ffe8e1df2f1cc5ba480b12_9ab8eee9.jpg"
+                alt="Task Top Marketing Logo"
+                className="w-9 h-9 rounded-xl object-cover border border-amber-400/30 shadow shrink-0"
+              />
               <h1 className="text-xl font-bold text-white tracking-tight">Admin Dashboard</h1>
             </div>
             <Link to="/dashboard" className="text-xs sm:text-sm text-indigo-400 hover:text-indigo-300 font-medium transition">
@@ -979,7 +1157,7 @@ export default function Admin() {
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         
         {/* Tab 1: System Settings */}
         {activeTab === 'settings' && (
@@ -1125,6 +1303,16 @@ export default function Admin() {
                       <input type="text" className="bg-slate-900 border border-slate-800 px-3 py-2 rounded-lg w-full focus:border-pink-500 outline-none text-sm font-mono" value={settings?.ig_password || ''} onChange={e => handleSettingsChange('ig_password', e.target.value)} />
                     </div>
                   </div>
+                </div>
+
+                {/* Withdraw Methods & Limits Control Panel */}
+                <div className="md:col-span-2">
+                  <WithdrawControlPanel
+                    config={withdrawSettings}
+                    onChange={setWithdrawSettings}
+                    onSave={handleSaveWithdrawSettings}
+                    saving={savingWithdrawSettings}
+                  />
                 </div>
 
               </div>
@@ -1363,12 +1551,101 @@ export default function Admin() {
                 </h2>
                 <p className="text-xs text-amber-400 font-bold mt-1">গ্রাহকদের উইথড্র রিকোয়েস্টগুলো পর্যালোচনা করুন এবং হিস্টরি দেখুন।</p>
               </div>
-              <div className="bg-amber-400/10 border border-amber-400/20 rounded-xl px-4 py-2 self-start sm:self-auto">
-                <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                  মোট পেন্ডিং: <span className="text-sm font-black text-white bg-amber-500 px-2.5 py-0.5 rounded-lg ml-1">{withdrawals.filter(w => w.status === 'Pending').length}টি</span>
-                </p>
+              <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setShowWithdrawControlsInTab((prev) => !prev)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black border transition active:scale-95 ${
+                    showWithdrawControlsInTab
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-lg shadow-indigo-600/20'
+                      : 'bg-slate-900 hover:bg-slate-800 text-indigo-400 border-indigo-500/30'
+                  }`}
+                >
+                  <Sliders className="w-4 h-4" />
+                  {showWithdrawControlsInTab ? 'কন্ট্রোল বন্ধ করুন' : 'বিকাশ / নগদ কন্ট্রোল'}
+                </button>
+                <div className="bg-amber-400/10 border border-amber-400/20 rounded-xl px-4 py-2">
+                  <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                    মোট পেন্ডিং: <span className="text-sm font-black text-white bg-amber-500 px-2.5 py-0.5 rounded-lg ml-1">{withdrawals.filter(w => w.status === 'Pending').length}টি</span>
+                  </p>
+                </div>
               </div>
             </div>
+
+            {/* Quick Status Bar for bKash & Nagad */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(['bKash', 'Nagad'] as WithdrawMethodName[]).map((methodName) => {
+                const cfg = withdrawSettings[methodName];
+                const isBkash = methodName === 'bKash';
+                return (
+                  <div
+                    key={methodName}
+                    className={`flex items-center justify-between gap-3 p-4 rounded-2xl border transition ${
+                      cfg.enabled
+                        ? 'bg-slate-900 border-slate-800'
+                        : 'bg-rose-950/20 border-rose-500/30'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-sm font-black ${isBkash ? 'text-pink-400' : 'text-orange-400'}`}>
+                          {methodName} ({isBkash ? 'বিকাশ' : 'নগদ'})
+                        </span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                            cfg.enabled
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                              : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                          }`}
+                        >
+                          {cfg.enabled ? 'চালু (ON)' : 'বন্ধ (OFF)'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        লিমিট: ৳{cfg.min_amount} - ৳{cfg.max_amount}
+                        {cfg.disabled_amounts.length > 0 && (
+                          <span className="text-rose-400 ml-2">
+                            • বন্ধ এমাউন্ট: {cfg.disabled_amounts.map((a) => `৳${a}`).join(', ')}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={savingWithdrawSettings}
+                      onClick={async () => {
+                        const updated: WithdrawSettingsConfig = {
+                          ...withdrawSettings,
+                          [methodName]: {
+                            ...cfg,
+                            enabled: !cfg.enabled,
+                          },
+                        };
+                        setWithdrawSettings(updated);
+                        await handleSaveWithdrawSettings(updated);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black border transition active:scale-95 shrink-0 ${
+                        cfg.enabled
+                          ? 'bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border-rose-500/30'
+                          : 'bg-emerald-500/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+                      }`}
+                    >
+                      {cfg.enabled ? 'অফ করুন' : 'চালু করুন'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {showWithdrawControlsInTab && (
+              <WithdrawControlPanel
+                config={withdrawSettings}
+                onChange={setWithdrawSettings}
+                onSave={handleSaveWithdrawSettings}
+                saving={savingWithdrawSettings}
+              />
+            )}
 
             {/* Withdrawals Sub-Tabs */}
             <div className="flex gap-2 border-b border-slate-800 pb-4">
@@ -1386,7 +1663,8 @@ export default function Admin() {
             ) : (
               withdrawals.filter(w => w.status === withdrawalsTab).map((withd) => {
                 const requestedAmount = Number(withd.amount);
-                const feeDeduction = getWithdrawalFee(requestedAmount);
+                const methodCfg = withdrawSettings[withd.paymentMethod as WithdrawMethodName];
+                const feeDeduction = getFeeForAmount(requestedAmount, methodCfg);
                 const payableAmount = requestedAmount - feeDeduction;
 
                 return (
@@ -1482,31 +1760,104 @@ export default function Admin() {
         {/* Tab 4: User Management */}
         {activeTab === 'users' && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {/* Search Bar & Total Users Count */}
-            <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-slate-900 p-5 border border-slate-800 rounded-2xl shadow-lg">
-              <div className="relative w-full flex flex-col sm:flex-row items-center gap-3">
-                <div className="relative w-full sm:max-w-xs">
-                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            {/* Search, Filter, Sort & Controls Bar */}
+            <div className="bg-slate-900 p-5 border border-slate-800 rounded-2xl shadow-lg space-y-4">
+              <div className="flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center">
+                {/* Search input with clear button */}
+                <div className="relative flex-1 min-w-[240px]">
+                  <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="Search users by email..."
+                    placeholder="Search by name, email, phone or ID..."
                     value={userSearchQuery}
                     onChange={(e) => setUserSearchQuery(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition"
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 pl-10 pr-9 py-2.5 rounded-xl text-sm outline-none transition"
                   />
+                  {userSearchQuery && (
+                    <button
+                      onClick={() => setUserSearchQuery('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-                <select
-                  value={userSortBy}
-                  onChange={(e) => setUserSortBy(e.target.value as 'newest' | 'balance_high' | 'jobs_high')}
-                  className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer appearance-none outline-none w-full sm:w-auto"
-                >
-                  <option value="newest">Sort: Newest First</option>
-                  <option value="balance_high">Sort: Highest Balance</option>
-                  <option value="jobs_high">Sort: Most Completed Jobs</option>
-                </select>
+
+                {/* Filters and controls */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Status Filter */}
+                  <select
+                    value={userStatusFilter}
+                    onChange={(e) => setUserStatusFilter(e.target.value as 'all' | 'active' | 'blocked')}
+                    className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer outline-none"
+                  >
+                    <option value="all">All Status ({usersData.length})</option>
+                    <option value="active">Active Users ({usersData.filter(u => !u.is_blocked).length})</option>
+                    <option value="blocked">Blocked Users ({usersData.filter(u => u.is_blocked).length})</option>
+                  </select>
+
+                  {/* Sort By */}
+                  <select
+                    value={userSortBy}
+                    onChange={(e) => setUserSortBy(e.target.value as any)}
+                    className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer outline-none"
+                  >
+                    <option value="newest">Sort: Newest First</option>
+                    <option value="oldest">Sort: Oldest First</option>
+                    <option value="balance_high">Sort: Highest Balance</option>
+                    <option value="balance_low">Sort: Lowest Balance</option>
+                    <option value="jobs_high">Sort: Most Completed Jobs</option>
+                    <option value="blocked_first">Sort: Blocked First</option>
+                  </select>
+
+                  {/* Per Page */}
+                  <select
+                    value={userPageSize}
+                    onChange={(e) => setUserPageSize(Number(e.target.value))}
+                    className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer outline-none"
+                  >
+                    <option value={25}>25 / page</option>
+                    <option value={50}>50 / page</option>
+                    <option value={100}>100 / page</option>
+                    <option value={200}>200 / page</option>
+                    <option value={999999}>View All</option>
+                  </select>
+
+                  {/* Refresh Users Button */}
+                  <button
+                    onClick={() => fetchAllUsersData()}
+                    disabled={isRefreshingUsers}
+                    title="Reload all users from database"
+                    className="flex items-center gap-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition active:scale-95 shrink-0"
+                  >
+                    <RefreshCw className={`w-4 h-4 text-indigo-400 ${isRefreshingUsers ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Refresh</span>
+                  </button>
+                </div>
               </div>
-              <div className="text-xs text-slate-400 font-bold self-start md:self-auto bg-slate-950 px-4 py-2 rounded-xl border border-slate-800 shrink-0">
-                Total Registered Users: <span className="text-indigo-400 font-black text-sm ml-1">{usersData.length}</span>
+
+              {/* Stats & Summary Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-2 border-t border-slate-800/60 font-semibold">
+                <div>
+                  Showing{' '}
+                  <span className="text-slate-200 font-bold">
+                    {totalUsersCount === 0 ? 0 : (currentPage - 1) * userPageSize + 1}
+                  </span>{' '}
+                  to{' '}
+                  <span className="text-slate-200 font-bold">
+                    {Math.min(currentPage * userPageSize, totalUsersCount)}
+                  </span>{' '}
+                  of <span className="text-indigo-400 font-black">{totalUsersCount}</span> matching users
+                  {totalUsersCount !== usersData.length && (
+                    <span className="text-slate-500 ml-1.5">(Total in database: {usersData.length})</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
+                    Total Registered: <span className="text-indigo-400 font-black">{usersData.length}</span>
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1516,99 +1867,207 @@ export default function Admin() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-950/50 border-b border-slate-800 text-xs text-slate-400 uppercase tracking-wider">
-                      <th className="p-4 font-bold">Name</th>
-                      <th className="p-4 font-bold">Email</th>
+                      <th className="p-4 font-bold">Name & ID</th>
+                      <th className="p-4 font-bold">Contact</th>
                       <th className="p-4 font-bold">Wallet Balance</th>
                       <th className="p-4 font-bold">Status</th>
                       <th className="p-4 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/50">
-                    {[...usersData]
-                      .filter(usr => usr.email?.toLowerCase().includes(userSearchQuery.toLowerCase()))
-                      .sort((a, b) => {
-                        if (userSortBy === 'balance_high') {
-                          return (Number(b.wallet_balance) || 0) - (Number(a.wallet_balance) || 0);
-                        } else if (userSortBy === 'jobs_high') {
-                          const aJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === a.id).length;
-                          const bJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === b.id).length;
-                          return bJobs - aJobs;
-                        }
-                        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-                      })
-                      .map((usr) => (
-                        <tr key={usr.id} className="hover:bg-slate-800/10 transition">
-                          <td className="p-4">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-full bg-slate-850 border border-slate-800 flex items-center justify-center text-indigo-400 font-bold text-sm">
-                                {usr.full_name ? usr.full_name[0].toUpperCase() : <User className="w-4 h-4" />}
-                              </div>
-                              <div>
-                                <p className="font-bold text-slate-200">{usr.full_name || 'N/A'}</p>
+                    {paginatedUsers.map((usr) => (
+                      <tr key={usr.id} className="hover:bg-slate-800/20 transition">
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-slate-850 border border-slate-800 flex items-center justify-center text-indigo-400 font-black text-sm shrink-0">
+                              {usr.full_name ? usr.full_name[0].toUpperCase() : <User className="w-4 h-4" />}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="font-bold text-slate-200 truncate">{usr.full_name || 'No Name'}</p>
                                 {usr.role === 'admin' && (
-                                  <span className="px-1.5 py-0.5 text-[8px] tracking-wider uppercase font-extrabold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded">Admin</span>
+                                  <span className="px-1.5 py-0.5 text-[8px] tracking-wider uppercase font-extrabold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded">
+                                    Admin
+                                  </span>
                                 )}
                               </div>
+                              <p className="text-[11px] text-slate-500 font-mono truncate">ID: {usr.id.slice(0, 8)}...</p>
                             </div>
-                          </td>
-                          <td className="p-4 text-sm text-slate-300 font-mono">{usr.email}</td>
-                          <td className="p-4">
-                            <span className="font-extrabold text-emerald-400 text-sm">৳{usr.wallet_balance}</span>
-                          </td>
-                          <td className="p-4">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold rounded-full border ${usr.is_blocked ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'}`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${usr.is_blocked ? 'bg-rose-400' : 'bg-emerald-400'}`}></span>
-                              {usr.is_blocked ? 'Blocked' : 'Active'}
-                            </span>
-                          </td>
-                          <td className="p-4 text-right">
-                            <div className="flex items-center justify-end gap-3">
-                              {/* Edit Balance Button */}
-                              <button
-                                onClick={() => {
-                                  setEditingUser(usr);
-                                  setEditBalanceValue(String(usr.wallet_balance));
-                                }}
-                                title="Edit Balance"
-                                className="p-2 bg-slate-800 hover:bg-slate-750 text-indigo-400 hover:text-indigo-300 rounded-lg transition active:scale-95"
-                              >
-                                <Edit2 className="w-4 h-4" />
-                              </button>
+                          </div>
+                        </td>
+                        <td className="p-4 text-xs">
+                          <p className="text-slate-300 font-mono">{usr.email}</p>
+                          {usr.phone_number && (
+                            <p className="text-slate-500 font-mono mt-0.5 text-[11px]">{usr.phone_number}</p>
+                          )}
+                        </td>
+                        <td className="p-4">
+                          <span
+                            className={`font-black text-sm ${
+                              Number(usr.wallet_balance || 0) < 0
+                                ? 'text-rose-400 font-mono bg-rose-500/10 px-2 py-0.5 rounded-md border border-rose-500/20'
+                                : 'text-emerald-400'
+                            }`}
+                          >
+                            ৳{usr.wallet_balance}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold rounded-full border ${
+                              usr.is_blocked
+                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                usr.is_blocked ? 'bg-rose-400' : 'bg-emerald-400'
+                              }`}
+                            ></span>
+                            {usr.is_blocked ? 'Blocked' : 'Active'}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right">
+                          <div className="flex items-center justify-end gap-2.5">
+                            {/* Edit Balance Button */}
+                            <button
+                              onClick={() => {
+                                setEditingUser(usr);
+                                setEditBalanceValue(String(usr.wallet_balance));
+                              }}
+                              title="Edit Balance"
+                              className="p-2 bg-slate-800 hover:bg-slate-750 text-indigo-400 hover:text-indigo-300 rounded-lg transition active:scale-95 border border-slate-700/40"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
 
-                              {/* View Details Button */}
-                              <button
-                                onClick={() => handleViewDetails(usr)}
-                                title="View Details"
-                                className="p-2 bg-slate-800 hover:bg-slate-750 text-indigo-400 hover:text-indigo-300 rounded-lg transition active:scale-95"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
+                            {/* View Details Button */}
+                            <button
+                              onClick={() => handleViewDetails(usr)}
+                              title="View Details"
+                              className="p-2 bg-slate-800 hover:bg-slate-750 text-indigo-400 hover:text-indigo-300 rounded-lg transition active:scale-95 border border-slate-700/40"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
 
-                              {/* Block/Unblock switch toggle */}
-                              <div className="flex items-center gap-2" title={usr.is_blocked ? 'Unblock User' : 'Block User'}>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    className="sr-only peer"
-                                    checked={!usr.is_blocked}
-                                    onChange={() => handleToggleBlock(usr)}
-                                  />
-                                  <div className="w-9 h-5 bg-rose-500/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-                                </label>
-                              </div>
+                            {/* Block/Unblock switch toggle */}
+                            <div
+                              className="flex items-center gap-2"
+                              title={usr.is_blocked ? 'Unblock User (৳20 fee deducted)' : 'Block User'}
+                            >
+                              <label className="relative inline-flex items-center cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  className="sr-only peer"
+                                  checked={!usr.is_blocked}
+                                  onChange={() => handleToggleBlock(usr)}
+                                />
+                                <div className="w-9 h-5 bg-rose-500/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                              </label>
                             </div>
-                          </td>
-                        </tr>
-                      ))
-                    }
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                {usersData.filter(usr => usr.email?.toLowerCase().includes(userSearchQuery.toLowerCase())).length === 0 && (
-                  <div className="p-12 text-center text-slate-500 font-bold">
-                    No users found matching the search.
+
+                {totalUsersCount === 0 && (
+                  <div className="p-12 text-center text-slate-500 font-bold space-y-2">
+                    <p>No users found matching your filters.</p>
+                    {userSearchQuery && (
+                      <button
+                        onClick={() => setUserSearchQuery('')}
+                        className="text-xs text-indigo-400 hover:underline"
+                      >
+                        Clear search
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* Bottom Pagination Bar */}
+              {!isAllPages && totalPages > 1 && (
+                <div className="p-4 border-t border-slate-800/80 bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="text-xs text-slate-400 font-semibold">
+                    Page <span className="text-slate-200 font-bold">{currentPage}</span> of{' '}
+                    <span className="text-slate-200 font-bold">{totalPages}</span> ({totalUsersCount} users)
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {/* First Page */}
+                    <button
+                      onClick={() => setUserPage(1)}
+                      disabled={currentPage <= 1}
+                      title="First Page"
+                      className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronsLeft className="w-4 h-4" />
+                    </button>
+
+                    {/* Prev Page */}
+                    <button
+                      onClick={() => setUserPage(prev => Math.max(1, prev - 1))}
+                      disabled={currentPage <= 1}
+                      title="Previous Page"
+                      className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+
+                    {/* Page Numbers display */}
+                    <div className="flex items-center gap-1 px-1">
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        let pageNum: number;
+                        if (totalPages <= 5) {
+                          pageNum = i + 1;
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1;
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i;
+                        } else {
+                          pageNum = currentPage - 2 + i;
+                        }
+                        return (
+                          <button
+                            key={pageNum}
+                            onClick={() => setUserPage(pageNum)}
+                            className={`min-w-[32px] h-8 text-xs font-bold rounded-lg transition ${
+                              currentPage === pageNum
+                                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                                : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {pageNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Next Page */}
+                    <button
+                      onClick={() => setUserPage(prev => Math.min(totalPages, prev + 1))}
+                      disabled={currentPage >= totalPages}
+                      title="Next Page"
+                      className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+
+                    {/* Last Page */}
+                    <button
+                      onClick={() => setUserPage(totalPages)}
+                      disabled={currentPage >= totalPages}
+                      title="Last Page"
+                      className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronsRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

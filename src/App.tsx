@@ -14,6 +14,7 @@ import Refer from './pages/Refer';
 import Profile from './pages/Profile';
 import Withdraw from './pages/Withdraw';
 import History from './pages/History';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 
 export default function App() {
   return (
@@ -43,6 +44,7 @@ export default function App() {
           
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <PWAInstallPrompt />
       </BrowserRouter>
     </AuthProvider>
   );
