@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
+import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
 import WithdrawControlPanel from '../components/WithdrawControlPanel';
 import {
   WithdrawSettingsConfig,
@@ -801,6 +802,29 @@ export default function Admin() {
               .eq('id', submission.user_id);
 
             if (!banError) {
+              setUsersData(prev => prev.map(u => u.id === submission.user_id ? { ...u, is_blocked: true } : u));
+
+              let targetUser = usersData.find(u => u.id === submission.user_id) || submission.user;
+              if (!targetUser?.email || !targetUser?.last_ip) {
+                const { data: freshProfile } = await supabase
+                  .from('profiles')
+                  .select('*')
+                  .eq('id', submission.user_id)
+                  .single();
+                if (freshProfile) targetUser = freshProfile;
+              }
+
+              sendTelegramMessage(
+                `🚨 <b>Account Auto-Suspended!</b>\n\n` +
+                `👤 <b>Name:</b> ${escapeTelegramHtml(targetUser?.full_name || 'N/A')}\n` +
+                `📧 <b>Email:</b> ${escapeTelegramHtml(targetUser?.email || 'N/A')}\n` +
+                `🆔 <b>User ID:</b> <code>${escapeTelegramHtml(submission.user_id)}</code>\n` +
+                `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(targetUser?.last_ip || 'Unknown')}</code>\n` +
+                `📊 <b>Success Rate:</b> ${successRate.toFixed(1)}% (${approvedCount} Approved / ${rejectedCount} Rejected)\n` +
+                `⚠️ <b>Reason:</b> Auto-suspended (Success rate dropped below 33.33%)\n` +
+                `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+              );
+
               showToast('User has been auto-banned due to a success rate below 33%.', 'error');
             } else {
               console.error("Auto-ban failed:", banError);
@@ -922,6 +946,32 @@ export default function Admin() {
 
       if (!error) {
         setUsersData(usersData.map(u => u.id === usr.id ? { ...u, ...updatePayload } : u));
+
+        if (newStatus) {
+          sendTelegramMessage(
+            `⛔ <b>Account Suspended (Manual)</b>\n\n` +
+            `👤 <b>Name:</b> ${escapeTelegramHtml(usr.full_name || 'N/A')}\n` +
+            `📧 <b>Email:</b> ${escapeTelegramHtml(usr.email || 'N/A')}\n` +
+            `🆔 <b>User ID:</b> <code>${escapeTelegramHtml(usr.id)}</code>\n` +
+            `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(usr.last_ip || 'Unknown')}</code>\n` +
+            `💰 <b>Balance:</b> ৳${escapeTelegramHtml(usr.wallet_balance ?? 0)}\n` +
+            `🛡️ <b>Action By:</b> ${escapeTelegramHtml(profile?.email || user?.email || 'Admin')}\n` +
+            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          );
+        } else if (isUnblocking) {
+          sendTelegramMessage(
+            `✅ <b>Account Recovered / Unblocked</b>\n\n` +
+            `👤 <b>Name:</b> ${escapeTelegramHtml(usr.full_name || 'N/A')}\n` +
+            `📧 <b>Email:</b> ${escapeTelegramHtml(usr.email || 'N/A')}\n` +
+            `🆔 <b>User ID:</b> <code>${escapeTelegramHtml(usr.id)}</code>\n` +
+            `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(usr.last_ip || 'Unknown')}</code>\n` +
+            `💸 <b>Recovery Fee:</b> ৳20 deducted\n` +
+            `💰 <b>New Balance:</b> ৳${escapeTelegramHtml(updatePayload.wallet_balance)}\n` +
+            `🛡️ <b>Action By:</b> ${escapeTelegramHtml(profile?.email || user?.email || 'Admin')}\n` +
+            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          );
+        }
+
         showToast(newStatus ? 'User blocked successfully!' : 'User unblocked (৳20 recovery fee deducted)!', 'success');
       } else {
         showToast('Error updating status: ' + error.message, 'error');
@@ -997,15 +1047,16 @@ export default function Admin() {
       list = list.filter(u => u.is_blocked);
     }
 
-    // Search query across email, full_name, phone_number, and id
+    // Search query across email, full_name, phone_number, last_ip, and id
     if (userSearchQuery.trim()) {
       const q = userSearchQuery.toLowerCase().trim();
       list = list.filter(usr => {
         const email = (usr.email || '').toLowerCase();
         const name = (usr.full_name || '').toLowerCase();
         const phone = (usr.phone_number || '').toLowerCase();
+        const ip = (usr.last_ip || '').toLowerCase();
         const id = (usr.id || '').toLowerCase();
-        return email.includes(q) || name.includes(q) || phone.includes(q) || id.includes(q);
+        return email.includes(q) || name.includes(q) || phone.includes(q) || ip.includes(q) || id.includes(q);
       });
     }
 
@@ -1768,7 +1819,7 @@ export default function Admin() {
                   <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    placeholder="Search by name, email, phone or ID..."
+                    placeholder="Search by name, email, phone, IP or ID..."
                     value={userSearchQuery}
                     onChange={(e) => setUserSearchQuery(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 text-slate-200 pl-10 pr-9 py-2.5 rounded-xl text-sm outline-none transition"
@@ -1869,6 +1920,7 @@ export default function Admin() {
                     <tr className="bg-slate-950/50 border-b border-slate-800 text-xs text-slate-400 uppercase tracking-wider">
                       <th className="p-4 font-bold">Name & ID</th>
                       <th className="p-4 font-bold">Contact</th>
+                      <th className="p-4 font-bold">IP Address</th>
                       <th className="p-4 font-bold">Wallet Balance</th>
                       <th className="p-4 font-bold">Status</th>
                       <th className="p-4 font-bold text-right">Actions</th>
@@ -1899,6 +1951,27 @@ export default function Admin() {
                           <p className="text-slate-300 font-mono">{usr.email}</p>
                           {usr.phone_number && (
                             <p className="text-slate-500 font-mono mt-0.5 text-[11px]">{usr.phone_number}</p>
+                          )}
+                        </td>
+                        <td className="p-4 text-xs">
+                          {usr.last_ip ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(usr.last_ip);
+                                showToast(`IP copied: ${usr.last_ip}`, 'success');
+                              }}
+                              title="Click to copy IP"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-indigo-500/40 text-cyan-300 font-mono text-[11px] font-semibold transition active:scale-95"
+                            >
+                              <Globe className="w-3 h-3 text-cyan-400 shrink-0" />
+                              <span>{usr.last_ip}</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                              <Globe className="w-3 h-3 text-slate-600" />
+                              Not recorded
+                            </span>
                           )}
                         </td>
                         <td className="p-4">
@@ -2670,7 +2743,7 @@ export default function Admin() {
                 </div>
               </div>
               
-              <div className="grid grid-cols-2 gap-3 pt-2 text-xs border-t border-slate-850/50">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 text-xs border-t border-slate-850/50">
                 <div>
                   <p className="text-slate-500 font-bold">Role</p>
                   <p className="text-slate-200 font-black uppercase text-[10px] mt-0.5">{viewingUserDetails.role || 'User'}</p>
@@ -2680,6 +2753,24 @@ export default function Admin() {
                   <p className={`font-black text-[10px] mt-0.5 ${viewingUserDetails.is_blocked ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {viewingUserDetails.is_blocked ? 'Blocked' : 'Active'}
                   </p>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <p className="text-slate-500 font-bold">Last IP Address</p>
+                  {viewingUserDetails.last_ip ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(viewingUserDetails.last_ip);
+                        showToast(`IP copied: ${viewingUserDetails.last_ip}`, 'success');
+                      }}
+                      className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 font-mono font-bold text-[11px] mt-0.5"
+                    >
+                      <Globe className="w-3 h-3 text-cyan-400" />
+                      {viewingUserDetails.last_ip}
+                    </button>
+                  ) : (
+                    <p className="text-slate-500 font-semibold text-[11px] mt-0.5">Not recorded yet</p>
+                  )}
                 </div>
               </div>
             </div>

@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 
 export default function Dashboard() {
-  const { user, profile, loading: authLoading, logout } = useAuth();
+  const { user, profile, loading: authLoading, authError, refreshProfile, logout } = useAuth();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState<any>({
@@ -65,6 +65,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     let mounted = true;
+    const fallbackTimer = setTimeout(() => {
+      if (mounted) setSettingsLoading(false);
+    }, 5000);
+
     const fetchSettings = async () => {
       try {
         const { data, error } = await supabase
@@ -79,13 +83,17 @@ export default function Dashboard() {
       } catch (e) {
         console.error('Error fetching global settings from Supabase:', e);
       } finally {
+        clearTimeout(fallbackTimer);
         if (mounted) {
           setSettingsLoading(false);
         }
       }
     };
     fetchSettings();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      clearTimeout(fallbackTimer);
+    };
   }, []);
 
   const siteDomain = settings?.referral_domain || window.location.hostname || 'tasktopmarketing.onrender.com';
@@ -97,7 +105,7 @@ export default function Dashboard() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const isInitialLoading = authLoading || settingsLoading || (user && !profile);
+  const isInitialLoading = authLoading || settingsLoading || (user && !profile && !authError);
 
   if (isInitialLoading) {
     return (
@@ -107,6 +115,34 @@ export default function Dashboard() {
           <p className="text-slate-400 font-bold text-xs tracking-wide animate-pulse">
             ডাটা লোড হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন...
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (user && !profile) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-white font-sans text-center">
+        <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-xl">
+          <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto" />
+          <h2 className="text-lg font-black text-white">তথ্য লোড করতে সমস্যা হয়েছে</h2>
+          <p className="text-xs text-slate-400 font-bold leading-relaxed">
+            {authError || 'সার্ভার থেকে প্রোফাইল তথ্য পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'}
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => refreshProfile()}
+              className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs py-3 rounded-xl transition"
+            >
+              আবার চেষ্টা করুন
+            </button>
+            <button
+              onClick={() => logout()}
+              className="bg-slate-800 hover:bg-slate-700 text-rose-400 font-black text-xs px-4 py-3 rounded-xl transition"
+            >
+              লগআউট
+            </button>
+          </div>
         </div>
       </div>
     );
