@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   RotateCcw,
   Sliders,
+  Trash2,
 } from 'lucide-react';
 
 interface WithdrawControlPanelProps {
@@ -119,14 +120,15 @@ export default function WithdrawControlPanel({
     if (isNaN(rawAmt) || rawAmt <= 0) return;
 
     updateMethod(method, (prev) => {
+      const wasEmpty = prev.available_amounts.length === 0;
       const nextAvailable = Array.from(new Set([...prev.available_amounts, rawAmt])).sort((a, b) => a - b);
       const nextDisabled = prev.disabled_amounts.filter((x) => x !== rawAmt);
       return {
         ...prev,
         available_amounts: nextAvailable,
         disabled_amounts: nextDisabled,
-        min_amount: Math.min(prev.min_amount, rawAmt),
-        max_amount: Math.max(prev.max_amount, rawAmt),
+        min_amount: wasEmpty ? rawAmt : Math.min(prev.min_amount, rawAmt),
+        max_amount: wasEmpty ? rawAmt : Math.max(prev.max_amount, rawAmt),
         custom_fees: {
           ...prev.custom_fees,
           [String(rawAmt)]: Math.max(0, isNaN(rawFee) ? 0 : rawFee),
@@ -140,15 +142,32 @@ export default function WithdrawControlPanel({
     }));
   };
 
-  const handleRemoveCustomAmount = (method: WithdrawMethodName, amt: number) => {
-    if (DEFAULT_AMOUNTS.includes(amt)) return;
+  const handleDeleteAmount = (method: WithdrawMethodName, amt: number) => {
     updateMethod(method, (prev) => {
+      const nextAvailable = prev.available_amounts.filter((x) => x !== amt);
+      const nextDisabled = prev.disabled_amounts.filter((x) => x !== amt);
       const nextFees = { ...prev.custom_fees };
       delete nextFees[String(amt)];
+
+      let nextMin = prev.min_amount;
+      let nextMax = prev.max_amount;
+      if (nextAvailable.length > 0) {
+        const smallest = nextAvailable[0];
+        const largest = nextAvailable[nextAvailable.length - 1];
+        if (amt <= prev.min_amount || prev.min_amount < smallest) {
+          nextMin = Math.max(prev.min_amount, smallest);
+        }
+        if (amt >= prev.max_amount || prev.max_amount > largest) {
+          nextMax = Math.max(nextMin, Math.min(prev.max_amount, largest));
+        }
+      }
+
       return {
         ...prev,
-        available_amounts: prev.available_amounts.filter((x) => x !== amt),
-        disabled_amounts: prev.disabled_amounts.filter((x) => x !== amt),
+        available_amounts: nextAvailable,
+        disabled_amounts: nextDisabled,
+        min_amount: nextMin,
+        max_amount: nextMax,
         custom_fees: nextFees,
       };
     });
@@ -365,87 +384,90 @@ export default function WithdrawControlPanel({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  যেকোনো টাকার <span className="text-rose-400 font-bold">(-)</span> চাপলে ইউজার ওই টাকা উইথড্র করতে পারবে না (তার কম-বেশি করতে পারবে)। <span className="text-emerald-400 font-bold">(+)</span> চাপলে পুনরায় চালু হবে।
+                  যেকোনো টাকার <span className="text-rose-400 font-bold">(-)</span> চাপলে অপশনটি সাময়িক বন্ধ থাকবে, <span className="text-emerald-400 font-bold">(+)</span> চাপলে চালু হবে এবং <span className="text-rose-400 font-bold">ডিলিট</span> চাপলে পুরোপুরি মুছে যাবে। পরিবর্তন শেষে Save চাপুন।
                 </p>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {m.available_amounts.map((amt) => {
-                    const isExplicitlyDisabled = m.disabled_amounts.includes(amt);
-                    const isOutOfRange = amt < m.min_amount || amt > m.max_amount;
-                    const fee = getFeeForAmount(amt, m);
-                    const isCustom = !DEFAULT_AMOUNTS.includes(amt);
+                {m.available_amounts.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 text-center text-xs text-slate-400">
+                    সবগুলো উইথড্র এমাউন্ট ডিলিট করা হয়েছে। নিচ থেকে নতুন এমাউন্ট যোগ করুন অথবা Reset Default চাপুন।
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {m.available_amounts.map((amt) => {
+                      const isExplicitlyDisabled = m.disabled_amounts.includes(amt);
+                      const isOutOfRange = amt < m.min_amount || amt > m.max_amount;
+                      const fee = getFeeForAmount(amt, m);
 
-                    return (
-                      <div
-                        key={amt}
-                        className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border transition ${
-                          isExplicitlyDisabled
-                            ? 'bg-rose-950/20 border-rose-500/30 opacity-75'
-                            : isOutOfRange
-                            ? 'bg-amber-950/20 border-amber-500/30 opacity-75'
-                            : 'bg-slate-950 border-slate-800'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1">
-                            <span
-                              className={`text-xs font-black ${
-                                isExplicitlyDisabled
-                                  ? 'text-rose-400 line-through'
-                                  : isOutOfRange
-                                  ? 'text-amber-300'
-                                  : 'text-white'
-                              }`}
-                            >
-                              ৳{amt}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-slate-500 truncate">
-                            {isExplicitlyDisabled
-                              ? 'মাইনাস (বন্ধ)'
+                      return (
+                        <div
+                          key={amt}
+                          className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border transition ${
+                            isExplicitlyDisabled
+                              ? 'bg-rose-950/20 border-rose-500/30 opacity-75'
                               : isOutOfRange
-                              ? 'লিমিটের বাইরে'
-                              : `ফি: ৳${fee}`}
-                          </p>
-                        </div>
+                              ? 'bg-amber-950/20 border-amber-500/30 opacity-75'
+                              : 'bg-slate-950 border-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span
+                                className={`text-xs font-black ${
+                                  isExplicitlyDisabled
+                                    ? 'text-rose-400 line-through'
+                                    : isOutOfRange
+                                    ? 'text-amber-300'
+                                    : 'text-white'
+                                }`}
+                              >
+                                ৳{amt}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {isExplicitlyDisabled
+                                ? 'মাইনাস (বন্ধ)'
+                                : isOutOfRange
+                                ? 'লিমিটের বাইরে'
+                                : `ফি: ৳${fee}`}
+                            </p>
+                          </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAmount(meta.key, amt)}
-                            title={
-                              isExplicitlyDisabled
-                                ? `৳${amt} চালু (+) করুন`
-                                : `৳${amt} বন্ধ (-) করুন`
-                            }
-                            className={`p-1.5 rounded-lg border transition active:scale-95 ${
-                              isExplicitlyDisabled
-                                ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-white border-emerald-500/30'
-                                : 'bg-rose-500/15 hover:bg-rose-500 text-rose-400 hover:text-white border-rose-500/30'
-                            }`}
-                          >
-                            {isExplicitlyDisabled ? (
-                              <Plus className="w-3.5 h-3.5" />
-                            ) : (
-                              <Minus className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-
-                          {isCustom && (
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => handleRemoveCustomAmount(meta.key, amt)}
-                              title="কাস্টম এমাউন্ট মুছুন"
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white transition text-[10px] font-bold"
+                              onClick={() => handleToggleAmount(meta.key, amt)}
+                              title={
+                                isExplicitlyDisabled
+                                  ? `৳${amt} চালু (+) করুন`
+                                  : `৳${amt} বন্ধ (-) করুন`
+                              }
+                              className={`p-1.5 rounded-lg border transition active:scale-95 ${
+                                isExplicitlyDisabled
+                                  ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-white border-emerald-500/30'
+                                  : 'bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-white border-amber-500/30'
+                              }`}
                             >
-                              ×
+                              {isExplicitlyDisabled ? (
+                                <Plus className="w-3.5 h-3.5" />
+                              ) : (
+                                <Minus className="w-3.5 h-3.5" />
+                              )}
                             </button>
-                          )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAmount(meta.key, amt)}
+                              title={`৳${amt} ডিলিট করুন`}
+                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/25 transition active:scale-95"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Add Custom Amount + Reset */}

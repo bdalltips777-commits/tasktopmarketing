@@ -30,6 +30,7 @@ DECLARE
     min_amt NUMERIC;
     max_amt NUMERIC;
     disabled_arr JSONB;
+    available_arr JSONB;
     rules_txt TEXT;
 BEGIN
     -- Load withdraw_settings from system_settings, fallback to page_rules if null
@@ -61,6 +62,17 @@ BEGIN
 
         IF withdraw_amount > max_amt THEN
             RAISE EXCEPTION 'WITHDRAW_BLOCKED: %-এ সর্বোচ্চ উইথড্র লিমিট ৳%।', method, max_amt;
+        END IF;
+
+        available_arr := method_cfg -> 'available_amounts';
+        IF available_arr IS NOT NULL AND jsonb_typeof(available_arr) = 'array' THEN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements_text(available_arr) AS elem
+                WHERE elem::NUMERIC = withdraw_amount
+            ) THEN
+                RAISE EXCEPTION 'WITHDRAW_BLOCKED: ৳% টাকার উইথড্র অপশনটি বর্তমানে %-এ উপলব্ধ নয়।', withdraw_amount, method;
+            END IF;
         END IF;
 
         disabled_arr := method_cfg -> 'disabled_amounts';

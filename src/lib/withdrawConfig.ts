@@ -58,7 +58,8 @@ function normalizeMethodConfig(raw: any, fallbackMin = 50): MethodWithdrawConfig
   const def = createDefaultMethodConfig(fallbackMin);
   if (!raw || typeof raw !== 'object') return def;
 
-  const availableRaw = Array.isArray(raw.available_amounts)
+  const hasExplicitAvailable = Array.isArray(raw.available_amounts);
+  const availableRaw = hasExplicitAvailable
     ? raw.available_amounts.map(Number).filter((n: number) => !isNaN(n) && n > 0)
     : def.available_amounts;
 
@@ -92,8 +93,8 @@ function normalizeMethodConfig(raw: any, fallbackMin = 50): MethodWithdrawConfig
     enabled: raw.enabled !== false,
     min_amount: minAmt,
     max_amount: maxAmt,
-    disabled_amounts: Array.from(new Set<number>(disabledRaw)),
-    available_amounts: uniqueAvailable.length > 0 ? uniqueAvailable : def.available_amounts,
+    disabled_amounts: Array.from(new Set<number>(disabledRaw)).filter((x) => uniqueAvailable.includes(x)),
+    available_amounts: hasExplicitAvailable ? uniqueAvailable : def.available_amounts,
     custom_fees: mergedFees,
     closed_notice: typeof raw.closed_notice === 'string' ? raw.closed_notice : '',
   };
