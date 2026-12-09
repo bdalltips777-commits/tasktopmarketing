@@ -14,6 +14,9 @@ import Refer from './pages/Refer';
 import Profile from './pages/Profile';
 import Withdraw from './pages/Withdraw';
 import History from './pages/History';
+import LuckySpin from './pages/LuckySpin';
+import DailyTarget from './pages/DailyTarget';
+import Deposit from './pages/Deposit';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 
 export default function App() {
@@ -35,6 +38,9 @@ export default function App() {
             <Route path="/micro-jobs" element={<MicroJob />} />
             <Route path="/daily-jobs" element={<DailyJob />} />
             <Route path="/leaderboard" element={<Leaderboard />} />
+            <Route path="/lucky-spin" element={<LuckySpin />} />
+            <Route path="/daily-target" element={<DailyTarget />} />
+            <Route path="/deposit" element={<Deposit />} />
           </Route>
 
           <Route element={<ProtectedRoute requireAdmin />}>

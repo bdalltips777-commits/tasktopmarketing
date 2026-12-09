@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
 import WithdrawControlPanel from '../components/WithdrawControlPanel';
+import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
+import DepositAdminPanel from '../components/DepositAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -14,10 +16,26 @@ import {
   saveWithdrawSettings,
   getFeeForAmount,
 } from '../lib/withdrawConfig';
+import {
+  DailyTargetRule,
+  LuckySpinConfig,
+  DEFAULT_DAILY_TARGETS,
+  DEFAULT_LUCKY_SPIN_CONFIG,
+  loadDailyTargetsConfig,
+  saveDailyTargetsConfig,
+  loadLuckySpinConfig,
+  saveLuckySpinConfig,
+} from '../lib/targetsAndSpinConfig';
+import {
+  DepositSettingsConfig,
+  DEFAULT_DEPOSIT_SETTINGS,
+  loadDepositSettings,
+  saveDepositSettings,
+} from '../lib/depositConfig';
 
 export default function Admin() {
   const { user, profile } = useAuth();
-  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'gift_codes' | 'page_rules'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
   
   const [settings, setSettings] = useState<any>({
     gmail_price: 10.00,
@@ -80,6 +98,17 @@ export default function Admin() {
   const [withdrawSettings, setWithdrawSettings] = useState<WithdrawSettingsConfig>(DEFAULT_WITHDRAW_SETTINGS);
   const [savingWithdrawSettings, setSavingWithdrawSettings] = useState(false);
   const [showWithdrawControlsInTab, setShowWithdrawControlsInTab] = useState(false);
+
+  // Daily Target & Lucky Spin Control states
+  const [dailyTargetsConfig, setDailyTargetsConfig] = useState<DailyTargetRule[]>(DEFAULT_DAILY_TARGETS);
+  const [savingDailyTargets, setSavingDailyTargets] = useState(false);
+  const [luckySpinConfig, setLuckySpinConfig] = useState<LuckySpinConfig>(DEFAULT_LUCKY_SPIN_CONFIG);
+  const [savingLuckySpin, setSavingLuckySpin] = useState(false);
+
+  // Deposit Management states
+  const [depositSettings, setDepositSettings] = useState<DepositSettingsConfig>(DEFAULT_DEPOSIT_SETTINGS);
+  const [savingDepositSettings, setSavingDepositSettings] = useState(false);
+  const [deposits, setDeposits] = useState<any[]>([]);
 
   // Confirmation modal states
   const [userToBlock, setUserToBlock] = useState<any | null>(null);
@@ -159,8 +188,16 @@ export default function Admin() {
         setPageRules(rulesMap);
       }
 
-      const loadedWithdrawCfg = await loadWithdrawSettings();
+      const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg] = await Promise.all([
+        loadWithdrawSettings(),
+        loadDailyTargetsConfig(),
+        loadLuckySpinConfig(),
+        loadDepositSettings(),
+      ]);
       setWithdrawSettings(loadedWithdrawCfg);
+      setDailyTargetsConfig(loadedTargetsCfg);
+      setLuckySpinConfig(loadedSpinCfg);
+      setDepositSettings(loadedDepositCfg);
 
       let allSubmissions: any[] = [];
       
@@ -388,6 +425,22 @@ export default function Admin() {
 
       const { data: gcResponse } = await supabase.from('gift_codes').select('*').order('created_at', { ascending: false });
       if (gcResponse) setGiftCodes(gcResponse);
+
+      try {
+        const { data: depositsResp, error: depErr } = await supabase
+          .from('deposits')
+          .select('*, profiles (id, full_name, email)')
+          .order('created_at', { ascending: false });
+        if (!depErr && depositsResp) {
+          setDeposits(
+            depositsResp.map((d: any) => ({
+              ...d,
+              user_name: d.profiles?.full_name || 'Unknown',
+              user_email: d.profiles?.email || '',
+            }))
+          );
+        }
+      } catch {}
     } catch (e) {
       console.error('Error fetching admin data:', e);
     } finally {
@@ -484,6 +537,120 @@ export default function Admin() {
       showToast('Error saving withdraw settings: ' + (e?.message || 'Unknown error'), 'error');
     } finally {
       setSavingWithdrawSettings(false);
+    }
+  };
+
+  const handleSaveDailyTargets = async (targetsToSave?: DailyTargetRule[]) => {
+    const targetList = targetsToSave || dailyTargetsConfig;
+    setSavingDailyTargets(true);
+    try {
+      const res = await saveDailyTargetsConfig(targetList);
+      if (!res.success) throw new Error(res.error || 'Failed to save daily targets');
+      showToast('ডেইলি টার্গেট সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving daily targets: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingDailyTargets(false);
+    }
+  };
+
+  const handleSaveLuckySpin = async (cfgToSave?: LuckySpinConfig) => {
+    const targetCfg = cfgToSave || luckySpinConfig;
+    setSavingLuckySpin(true);
+    try {
+      const res = await saveLuckySpinConfig(targetCfg);
+      if (!res.success) throw new Error(res.error || 'Failed to save lucky spin settings');
+      showToast('লাকি স্পিন সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving lucky spin settings: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingLuckySpin(false);
+    }
+  };
+
+  const handleSaveDepositSettings = async (cfgToSave?: DepositSettingsConfig) => {
+    const targetCfg = cfgToSave || depositSettings;
+    setSavingDepositSettings(true);
+    try {
+      const res = await saveDepositSettings(targetCfg);
+      if (!res.success) throw new Error(res.error || 'Failed to save deposit settings');
+      showToast('ডিপোজিট সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving deposit settings: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingDepositSettings(false);
+    }
+  };
+
+  const handleApproveDeposit = async (dep: any) => {
+    setActioningId(dep.id);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('approve_deposit', {
+        p_deposit_id: dep.id,
+      });
+      if (rpcErr) throw new Error(rpcErr.message);
+      const result = Array.isArray(data) ? data[0] : data;
+      if (!result?.success) {
+        throw new Error(result?.error || 'Could not approve deposit');
+      }
+
+      setDeposits((prev) =>
+        prev.map((d) => (d.id === dep.id ? { ...d, status: 'Approved' } : d))
+      );
+      showToast(`৳${Number(dep.amount).toFixed(2)} ডিপোজিট অ্যাপ্রুভ করা হয়েছে!`, 'success');
+
+      void sendTelegramMessage(
+        `✅ <b>Deposit Approved</b>\n\n` +
+          `👤 <b>User:</b> ${escapeTelegramHtml(dep.user_name || 'User')}\n` +
+          `📧 <b>Email:</b> ${escapeTelegramHtml(dep.user_email || '')}\n` +
+          `📱 <b>Method:</b> ${escapeTelegramHtml(dep.payment_method)}\n` +
+          `💰 <b>Amount:</b> ৳${Number(dep.amount).toFixed(2)}\n` +
+          `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(dep.transaction_id)}</code>\n` +
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+      );
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error approving deposit: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setActioningId(null);
+    }
+  };
+
+  const handleRejectDeposit = async (dep: any) => {
+    setActioningId(dep.id);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('reject_deposit', {
+        p_deposit_id: dep.id,
+        p_note: '',
+      });
+      if (rpcErr) throw new Error(rpcErr.message);
+      const result = Array.isArray(data) ? data[0] : data;
+      if (!result?.success) {
+        throw new Error(result?.error || 'Could not reject deposit');
+      }
+
+      setDeposits((prev) =>
+        prev.map((d) => (d.id === dep.id ? { ...d, status: 'Rejected' } : d))
+      );
+      showToast('ডিপোজিট রিকোয়েস্ট রিজেক্ট করা হয়েছে।', 'success');
+
+      void sendTelegramMessage(
+        `❌ <b>Deposit Rejected</b>\n\n` +
+          `👤 <b>User:</b> ${escapeTelegramHtml(dep.user_name || 'User')}\n` +
+          `📧 <b>Email:</b> ${escapeTelegramHtml(dep.user_email || '')}\n` +
+          `📱 <b>Method:</b> ${escapeTelegramHtml(dep.payment_method)}\n` +
+          `💰 <b>Amount:</b> ৳${Number(dep.amount).toFixed(2)}\n` +
+          `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(dep.transaction_id)}</code>\n` +
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+      );
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error rejecting deposit: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setActioningId(null);
     }
   };
 
@@ -1155,6 +1322,7 @@ export default function Admin() {
   };
 
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
+  const pendingDepositsCount = deposits.filter(d => d.status === 'Pending').length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
@@ -1189,6 +1357,10 @@ export default function Admin() {
             <CreditCard className="w-4 h-4" /> Withdrawal Requests
             {pendingWithdrawalsCount > 0 && <span className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingWithdrawalsCount}</span>}
           </button>
+          <button onClick={() => setActiveTab('deposits')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'deposits' ? 'border-cyan-500 text-cyan-400 bg-cyan-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <Wallet className="w-4 h-4" /> Deposits
+            {pendingDepositsCount > 0 && <span className="bg-cyan-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingDepositsCount}</span>}
+          </button>
           <button onClick={() => setActiveTab('users')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'users' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Shield className="w-4 h-4" /> User Management
           </button>
@@ -1198,6 +1370,9 @@ export default function Admin() {
           
           <button onClick={() => setActiveTab('daily_jobs')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'daily_jobs' ? 'border-amber-500 text-amber-400 bg-amber-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Calendar className="w-4 h-4" /> Daily Jobs
+          </button>
+          <button onClick={() => setActiveTab('targets_spin')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'targets_spin' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <Target className="w-4 h-4" /> Targets & Spin
           </button>
           <button onClick={() => setActiveTab('gift_codes')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'gift_codes' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Gift className="w-4 h-4" /> Gift Codes
@@ -2654,6 +2829,34 @@ export default function Admin() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Tab: Daily Target & Lucky Spin */}
+        {activeTab === 'targets_spin' && (
+          <TargetsAndSpinAdmin
+            dailyTargets={dailyTargetsConfig}
+            onChangeTargets={setDailyTargetsConfig}
+            onSaveTargets={handleSaveDailyTargets}
+            savingTargets={savingDailyTargets}
+            spinConfig={luckySpinConfig}
+            onChangeSpinConfig={setLuckySpinConfig}
+            onSaveSpinConfig={handleSaveLuckySpin}
+            savingSpin={savingLuckySpin}
+          />
+        )}
+
+        {/* Tab: Deposits */}
+        {activeTab === 'deposits' && (
+          <DepositAdminPanel
+            depositSettings={depositSettings}
+            onChangeSettings={setDepositSettings}
+            onSaveSettings={handleSaveDepositSettings}
+            savingSettings={savingDepositSettings}
+            deposits={deposits}
+            onApproveDeposit={handleApproveDeposit}
+            onRejectDeposit={handleRejectDeposit}
+            actioningId={actioningId}
+          />
         )}
 
       </div>

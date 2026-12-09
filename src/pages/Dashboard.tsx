@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, Mail, Facebook, Instagram, Gift, Users, UserCircle, Copy, Check, Loader2, ArrowUpRight, History as HistoryIcon, Briefcase, Send, MessageCircle, Calendar, Trophy, AlertTriangle, X } from 'lucide-react';
+import { Mail, Facebook, Instagram, Gift, Users, UserCircle, Copy, Check, Loader2, ArrowUpRight, History as HistoryIcon, Briefcase, Send, MessageCircle, Calendar, Trophy, AlertTriangle, X, Disc, Target } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import SiteMenu from '../components/SiteMenu';
 
 export default function Dashboard() {
   const { user, profile, loading: authLoading, authError, refreshProfile, logout } = useAuth();
@@ -152,13 +153,15 @@ export default function Dashboard() {
   const cards = [
     { name: 'Daily Job (ডেইলি জব)', path: '/daily-jobs', icon: Calendar, color: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20' },
     { name: 'Micro Job (মাইক্রো জব)', path: '/micro-jobs', icon: Briefcase, color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' },
+    { name: 'Daily Target (ডেইলি টার্গেট)', path: '/daily-target', icon: Target, color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+    { name: 'Lucky Spin (লাকি স্পিন)', path: '/lucky-spin', icon: Disc, color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' },
     { name: 'Gmail Work (জিমেইলের কাজ)', path: '/sell/gmail', icon: Mail, color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' },
     { name: 'Facebook Work (ফেসবুকের কাজ)', path: '/sell/fb', icon: Facebook, color: 'text-blue-400 bg-blue-500/10 border-blue-500/20' },
     { name: 'Instagram Work (ইন্সটাগ্রামের কাজ)', path: '/sell/ig', icon: Instagram, color: 'text-pink-400 bg-pink-500/10 border-pink-500/20' },
     { name: 'Gift Code', path: '/gift-code', icon: Gift, color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' },
     { name: 'Refer (রেফার)', path: '/refer', icon: Users, color: 'text-orange-400 bg-orange-500/10 border-orange-500/20' },
     { name: 'Leaderboard (লিডারবোর্ড)', path: '/leaderboard', icon: Trophy, color: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20' },
-    { name: 'Profile (প্রোফাইল)', path: '/profile', icon: UserCircle, color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+    { name: 'Profile (প্রোফাইল)', path: '/profile', icon: UserCircle, color: 'text-teal-400 bg-teal-500/10 border-teal-500/20' },
     { name: 'All History (অল হিস্টরি)', path: '/history', icon: HistoryIcon, color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20' }
   ];
 
@@ -193,20 +196,19 @@ export default function Dashboard() {
               Admin Panel
             </Link>
           )}
-          <button 
-            onClick={logout} 
-            className="p-3 bg-slate-900 border border-slate-800 hover:bg-slate-800 rounded-2xl transition shadow-lg text-rose-400 flex items-center gap-2"
-            title="লগ আউট করুন"
-          >
-            <LogOut className="w-5 h-5" />
-            <span className="hidden sm:inline text-xs font-bold">Logout</span>
-          </button>
+          <SiteMenu
+            userName={profile?.fullName || 'ইউজার'}
+            userEmail={profile?.email || user?.email || ''}
+            balance={profile?.balance || 0}
+            isAdmin={profile?.role === 'admin'}
+            onLogout={logout}
+          />
         </div>
       </header>
 
       <main className="px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">
         {/* Top Row: Balance + Banner/Notice Side-by-Side on Desktop */}
-        <div className={`grid grid-cols-1 ${settings?.banner_url ? 'lg:grid-cols-12' : ''} gap-6 items-stretch`}>
+        <div className={`grid grid-cols-1 ${settings?.banner_url ? 'lg:grid-cols-12' : ''} gap-6 items-start`}>
           {/* Total Balance Card */}
           <motion.div 
             initial={{ opacity: 0, y: 15 }}
@@ -230,21 +232,21 @@ export default function Dashboard() {
             </div>
           </motion.div>
 
-          {/* Notice Banner */}
+          {/* Locked Notice Banner - never crops or distorts on zoom */}
           {settings?.banner_url && (
             <motion.div 
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
-              className="lg:col-span-7 w-full h-36 sm:h-44 lg:h-full min-h-[144px] rounded-[2rem] overflow-hidden shadow-lg border border-slate-850 relative group"
+              className="lg:col-span-7 w-full rounded-[2rem] overflow-hidden shadow-lg border border-slate-850 bg-slate-900/80 relative touch-pan-x touch-pan-y select-none"
             >
                <img 
                  src={settings.banner_url} 
                  alt="Notice Banner" 
-                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" 
+                 className="w-full h-auto block object-contain select-none pointer-events-none" 
+                 draggable={false}
                  referrerPolicy="no-referrer"
                />
-               <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent"></div>
             </motion.div>
           )}
         </div>

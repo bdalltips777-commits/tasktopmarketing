@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getClientIP, getDeviceSummary } from '../lib/ipUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
 
@@ -50,17 +50,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallbackMessage = 'Requ
   });
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<any | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const syncSeqRef = React.useRef(0);
-  const inFlightSyncRef = React.useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
+async function queryProfileRowWithRetry(userId: string, maxAttempts = 2): Promise<{ data: any[] | null; error: any }> {
+  if (!isSupabaseConfigured) {
+    return {
+      data: null,
+      error: new Error('Supabase configuration is missing.'),
+    };
+  }
 
-  const fetchProfileData = async (authUser: any): Promise<Profile | null> => {
-    const userId = authUser?.id;
-    if (!userId) return null;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutMs = attempt === 1 ? 12000 : 15000;
+    const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const { data, error } = await withTimeout(
@@ -69,16 +72,84 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             .from('profiles')
             .select('*')
             .eq('id', userId)
+            .abortSignal(controller.signal)
         ),
-        10000,
+        timeoutMs + 1000,
         'Profile fetch timed out'
       );
 
+      clearTimeout(abortTimer);
+
       if (error) {
-        if (error.message?.includes('relation "public.profiles" does not exist') || error.code === '42P01') {
+        const msg = String(error.message || '').toLowerCase();
+        const isTransient =
+          msg.includes('abort') ||
+          msg.includes('timed out') ||
+          msg.includes('failed to fetch') ||
+          msg.includes('network');
+
+        if (isTransient && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 400));
+          continue;
+        }
+        return { data: null, error };
+      }
+
+      return { data, error: null };
+    } catch (err: any) {
+      clearTimeout(abortTimer);
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+    }
+  }
+
+  return {
+    data: null,
+    error: lastError || new Error('Profile fetch timed out'),
+  };
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<any | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const syncSeqRef = React.useRef(0);
+  const profileRef = React.useRef<Profile | null>(null);
+  const manualSignInRef = React.useRef(false);
+  const inFlightSyncRef = React.useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
+
+  const setProfileState = (next: Profile | null | ((prev: Profile | null) => Profile | null)) => {
+    setProfile((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      profileRef.current = resolved;
+      return resolved;
+    });
+  };
+
+  const fetchProfileData = async (authUser: any): Promise<Profile | null> => {
+    const userId = authUser?.id;
+    if (!userId) return null;
+
+    try {
+      const { data, error } = await queryProfileRowWithRetry(userId, 2);
+
+      if (error) {
+        const msg = String(error.message || '');
+        const isTimeout =
+          msg.toLowerCase().includes('timed out') ||
+          msg.toLowerCase().includes('abort');
+
+        if (msg.includes('relation "public.profiles" does not exist') || error.code === '42P01') {
           setAuthError('Error: Supabase Database tables are not set up. Please run the SQL setup script from SUPABASE_SETUP.sql in your Supabase SQL Editor.');
+        } else if (isTimeout) {
+          console.warn('Profile fetch timed out after retry.');
+          setAuthError('সার্ভার থেকে প্রোফাইল লোড হতে সময় লাগছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
         } else {
-          setAuthError(`Profile fetch failed: ${error.message}`);
+          setAuthError(`Profile fetch failed: ${msg}`);
         }
         return null;
       }
@@ -100,7 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               referredBy = referrer[0].id;
             }
           } catch (e) {
-            console.error('Error fetching referrer:', e);
+            console.warn('Error fetching referrer:', e);
           }
         }
 
@@ -177,7 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         lastIp: profileRow.last_ip || ''
       };
     } catch (e: any) {
-      console.error('Error in fetchProfileData:', e);
+      console.warn('Error in fetchProfileData:', e?.message || e);
       setAuthError(e?.message || 'Could not load user profile');
       return null;
     }
@@ -199,17 +270,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = async () => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await withTimeout(
+        supabase.auth.getSession(),
+        10000,
+        'Session check timed out'
+      );
       if (session?.user) {
         setAuthError(null);
         const p = await fetchProfileDeduplicated(session.user, true);
         if (p && !p.isBlocked) {
           setUser(session.user);
-          setProfile(p);
+          setProfileState(p);
         }
+      } else {
+        setAuthError(null);
+        setUser(null);
+        setProfileState(null);
       }
-    } catch (e) {
-      console.error('Error refreshing profile:', e);
+    } catch (e: any) {
+      console.warn('Error refreshing profile:', e?.message || e);
+      setAuthError('সার্ভার থেকে প্রোফাইল লোড হতে সময় লাগছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
     }
   };
 
@@ -222,7 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!session?.user) {
         if (mounted && seq === syncSeqRef.current) {
           setUser(null);
-          setProfile(null);
+          setProfileState(null);
           setLoading(false);
         }
         return;
@@ -235,7 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (p?.isBlocked) {
           supabase.auth.signOut().catch(() => {});
           setUser(null);
-          setProfile(null);
+          setProfileState(null);
           setLoading(false);
           if (window.location.pathname !== '/login') {
             window.location.href = '/login?suspended=true';
@@ -246,7 +326,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (p) {
           setAuthError(null);
           setUser(session.user);
-          setProfile(p);
+          setProfileState(p);
 
           // Quietly sync active session IP once per browser session so Admin User list shows IP
           const sessionIpKey = `ttm_ip_synced_${session.user.id}`;
@@ -267,17 +347,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 .eq('id', session.user.id)
                 .then(({ error: ipErr }) => {
                   if (!ipErr && mounted) {
-                    setProfile((prev) => (prev && prev.id === session.user.id ? { ...prev, lastIp: ip } : prev));
+                    setProfileState((prev) => (prev && prev.id === session.user.id ? { ...prev, lastIp: ip } : prev));
                   }
                 });
             }).catch(() => {});
           }
         } else {
-          // Transient profile fetch failure — keep auth session user without falsely marking suspended
           setUser(session.user);
         }
       } catch (err: any) {
-        console.error('Session resolution error:', err);
+        console.warn('Session resolution error:', err?.message || err);
         if (mounted && seq === syncSeqRef.current) {
           setAuthError(err?.message || 'Authentication error');
         }
@@ -293,23 +372,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (mounted) {
         setLoading(false);
       }
-    }, 10000);
+    }, 28000);
 
-    // IMPORTANT: Keep onAuthStateChange callback 100% synchronous!
-    // Never await Supabase queries directly inside onAuthStateChange because
-    // GoTrueClient awaits subscriber callbacks inside initializePromise / auth locks,
-    // which otherwise deadlocks getSession() when supabase.from(...) attaches auth headers.
+    // Keep onAuthStateChange callback 100% synchronous to avoid GoTrueClient lock deadlocks
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT' || !session?.user) {
         syncSeqRef.current++;
         setAuthError(null);
         setUser(null);
-        setProfile(null);
+        setProfileState(null);
         setLoading(false);
         return;
       }
 
+      // Skip redundant profile refetch if signInWithEmail is already handling login
+      if (event === 'SIGNED_IN' && manualSignInRef.current) {
+        return;
+      }
+
+      // On background token refresh, keep already-loaded profile intact
+      if (event === 'TOKEN_REFRESHED' && profileRef.current?.id === session.user.id) {
+        setUser(session.user);
+        return;
+      }
+
+      // INITIAL_SESSION is handled alongside initSession cleanly via deduplication
       setTimeout(() => {
         if (mounted) {
           resolveSession(session);
@@ -317,12 +405,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }, 0);
     });
 
-    // Check initial session explicitly
     const initSession = async () => {
       try {
         const { data: { session }, error } = await withTimeout(
           supabase.auth.getSession(),
-          8000,
+          10000,
           'Session check timed out'
         );
         if (error) {
@@ -332,7 +419,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await resolveSession(session);
         }
       } catch (err: any) {
-        console.error('Session initialization error:', err);
+        console.warn('Session initialization error:', err?.message || err);
         if (mounted) {
           setAuthError(err?.message || 'Authentication error');
           setLoading(false);
@@ -369,61 +456,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithEmail = async (email: string, password: string) => {
     setAuthError(null);
-    const ipPromise = getClientIP(true);
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) {
-      setAuthError(error.message);
-      throw error;
-    }
+    manualSignInRef.current = true;
+    try {
+      const ipPromise = getClientIP(true);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        setAuthError(error.message);
+        throw error;
+      }
 
-    const [p, ip] = await Promise.all([
-      fetchProfileDeduplicated(data.user, true),
-      ipPromise,
-    ]);
+      const [p, ip] = await Promise.all([
+        fetchProfileDeduplicated(data.user, true),
+        ipPromise,
+      ]);
 
-    if (data.user?.id && ip && ip !== 'Unknown') {
-      await syncUserIpToDatabase(data.user.id, ip);
-      try {
-        sessionStorage.setItem(`ttm_ip_synced_${data.user.id}`, '1');
-      } catch {}
-    }
+      if (data.user?.id && ip && ip !== 'Unknown') {
+        await syncUserIpToDatabase(data.user.id, ip);
+        try {
+          sessionStorage.setItem(`ttm_ip_synced_${data.user.id}`, '1');
+        } catch {}
+      }
 
-    const displayName = p?.fullName || data.user?.user_metadata?.full_name || email.split('@')[0];
-    const deviceSummary = getDeviceSummary();
-    const timeStr = formatBdTime();
+      const displayName = p?.fullName || data.user?.user_metadata?.full_name || email.split('@')[0];
+      const deviceSummary = getDeviceSummary();
+      const timeStr = formatBdTime();
 
-    if (p?.isBlocked) {
+      if (p?.isBlocked) {
+        sendTelegramMessage(
+          `🚫 <b>Blocked Account Login Attempt</b>\n\n` +
+          `👤 <b>Name:</b> ${escapeTelegramHtml(displayName)}\n` +
+          `📧 <b>Email:</b> ${escapeTelegramHtml(email)}\n` +
+          `🌐 <b>IP Address:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
+          `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
+        );
+        await supabase.auth.signOut();
+        throw new Error('ACCOUNT_SUSPENDED');
+      }
+
       sendTelegramMessage(
-        `🚫 <b>Blocked Account Login Attempt</b>\n\n` +
+        `🔐 <b>Account Login</b>\n\n` +
         `👤 <b>Name:</b> ${escapeTelegramHtml(displayName)}\n` +
         `📧 <b>Email:</b> ${escapeTelegramHtml(email)}\n` +
-        `🌐 <b>IP Address:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
+        `🛡️ <b>Role:</b> ${escapeTelegramHtml((p?.role || 'user').toUpperCase())}\n` +
+        `🌐 <b>Login IP:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
         `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
         `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
       );
-      await supabase.auth.signOut();
-      throw new Error('ACCOUNT_SUSPENDED');
-    }
 
-    sendTelegramMessage(
-      `🔐 <b>Account Login</b>\n\n` +
-      `👤 <b>Name:</b> ${escapeTelegramHtml(displayName)}\n` +
-      `📧 <b>Email:</b> ${escapeTelegramHtml(email)}\n` +
-      `🛡️ <b>Role:</b> ${escapeTelegramHtml((p?.role || 'user').toUpperCase())}\n` +
-      `🌐 <b>Login IP:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
-      `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
-      `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
-    );
-
-    if (p) {
-      setUser(data.user);
-      setProfile({ ...p, lastIp: ip !== 'Unknown' ? ip : p.lastIp });
-      setLoading(false);
+      if (p) {
+        setUser(data.user);
+        setProfileState({ ...p, lastIp: ip !== 'Unknown' ? ip : p.lastIp });
+        setLoading(false);
+      }
+      return data;
+    } finally {
+      manualSignInRef.current = false;
     }
-    return data;
   };
 
   const signUpWithEmail = async (email: string, password: string, fullName: string, referredBy?: string | null) => {
@@ -473,7 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw error;
     }
     setUser(null);
-    setProfile(null);
+    setProfileState(null);
   };
 
   return (
