@@ -23,28 +23,42 @@ export const formatBdTime = (date: Date = new Date()): string => {
 };
 
 export const sendTelegramMessage = async (text: string) => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+
   const botToken = '8986623311:AAEtFicwrHAIZTu1UVXibZ6GnTXXFQaNQQM';
   const chatId = '7526226876';
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
 
+  const params = new URLSearchParams({
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+  });
+
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: text,
-        parse_mode: 'HTML',
-      }),
+      body: params,
+      keepalive: true,
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      console.error('Telegram API error:', res.status, errText);
+      console.warn('Telegram notification warning:', res.status, errText);
     }
-  } catch (error) {
-    console.error('Failed to send Telegram message:', error);
+  } catch {
+    // Fallback for restricted CORS/iframe contexts; silently ignore if network blocks Telegram
+    try {
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        body: params,
+        keepalive: true,
+      });
+    } catch {
+      // Best-effort notification: ignore network/ISP blocks without disrupting user flow
+    }
   }
 };

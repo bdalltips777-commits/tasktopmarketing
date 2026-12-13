@@ -2,6 +2,10 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getClientIP, getDeviceSummary } from '../lib/ipUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
+import { isAdminEmail, isAdminRecord } from '../lib/adminAccess';
+
+export type PanelMode = 'admin' | 'user';
+const PANEL_MODE_STORAGE_KEY = 'ttm_panel_mode';
 
 export interface Profile {
   id: string;
@@ -13,6 +17,7 @@ export interface Profile {
   referredBy: string | null;
   phoneNumber: string;
   isBlocked?: boolean;
+  isVerified?: boolean;
   show_recovery_modal?: boolean;
   lastIp?: string;
 }
@@ -20,6 +25,9 @@ export interface Profile {
 interface AuthContextType {
   user: any | null;
   profile: Profile | null;
+  isAdmin: boolean;
+  panelMode: PanelMode;
+  switchPanelMode: (mode: PanelMode) => void;
   loading: boolean;
   authError: string | null;
   signInWithEmail: (email: string, password: string) => Promise<any>;
@@ -115,6 +123,7 @@ async function queryProfileRowWithRetry(userId: string, maxAttempts = 2): Promis
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [panelMode, setPanelMode] = useState<PanelMode>('user');
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const syncSeqRef = React.useRef(0);
@@ -122,12 +131,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const manualSignInRef = React.useRef(false);
   const inFlightSyncRef = React.useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
 
+  const resolveInitialAdminPanelMode = (): PanelMode => {
+    try {
+      const saved = sessionStorage.getItem(PANEL_MODE_STORAGE_KEY);
+      if (saved === 'user' || saved === 'admin') {
+        return saved;
+      }
+    } catch {}
+    return 'admin';
+  };
+
   const setProfileState = (next: Profile | null | ((prev: Profile | null) => Profile | null)) => {
-    setProfile((prev) => {
-      const resolved = typeof next === 'function' ? next(prev) : next;
-      profileRef.current = resolved;
-      return resolved;
-    });
+    const prev = profileRef.current;
+    const resolved = typeof next === 'function' ? next(prev) : next;
+    profileRef.current = resolved;
+    setProfile(resolved);
+
+    if (!resolved || !isAdminRecord(resolved)) {
+      setPanelMode('user');
+      try {
+        sessionStorage.removeItem(PANEL_MODE_STORAGE_KEY);
+      } catch {}
+    } else if (!prev || !isAdminRecord(prev)) {
+      setPanelMode(resolveInitialAdminPanelMode());
+    }
+  };
+
+  const switchPanelMode = (nextMode: PanelMode) => {
+    // Strictly allow panel switching for verified admin accounts only
+    if (!isAdminRecord(profileRef.current)) {
+      setPanelMode('user');
+      return;
+    }
+    setPanelMode(nextMode);
+    try {
+      sessionStorage.setItem(PANEL_MODE_STORAGE_KEY, nextMode);
+    } catch {}
   };
 
   const fetchProfileData = async (authUser: any): Promise<Profile | null> => {
@@ -156,7 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!data || data.length === 0) {
         const email = authUser.email || '';
-        const role = email.toLowerCase() === 'harunurrashid93427@gmail.com' || email.toLowerCase() === 'admin@tasktop.com' ? 'admin' : 'user';
+        const role = isAdminEmail(email) ? 'admin' : 'user';
         const refCode = generateReferralCode();
 
         let referredBy = null;
@@ -203,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           referredBy: newProfileObj.referred_by,
           phoneNumber: newProfileObj.phone_number,
           isBlocked: false,
+          isVerified: false,
           show_recovery_modal: false,
           lastIp: ''
         };
@@ -210,7 +250,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const profileRow = { ...data[0] };
       const emailLower = (profileRow.email || '').toLowerCase();
-      const resolvedRole = (emailLower === 'harunurrashid93427@gmail.com' || emailLower === 'admin@tasktop.com') ? 'admin' : (profileRow.role || 'user');
+      const resolvedRole = isAdminEmail(emailLower) ? 'admin' : (profileRow.role || 'user');
+      const isVerifiedAdmin = resolvedRole === 'admin';
 
       if (!profileRow.referred_by) {
         const storedRef = localStorage.getItem('referred_by_code');
@@ -230,8 +271,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if ((emailLower === 'harunurrashid93427@gmail.com' || emailLower === 'admin@tasktop.com') && profileRow.role !== 'admin') {
-        supabase.from('profiles').update({ role: 'admin' }).eq('id', userId).then(() => {});
+      // Ensure admin accounts always retain admin role and can NEVER remain blocked in DB
+      if (isVerifiedAdmin && (profileRow.role !== 'admin' || profileRow.is_blocked)) {
+        supabase
+          .from('profiles')
+          .update({ role: 'admin', is_blocked: false })
+          .eq('id', userId)
+          .then(() => {});
       }
 
       return {
@@ -243,8 +289,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         referralCode: profileRow.referral_code || '',
         referredBy: profileRow.referred_by || null,
         phoneNumber: profileRow.phone_number || '',
-        isBlocked: Boolean(profileRow.is_blocked),
-        show_recovery_modal: profileRow.show_recovery_modal || false,
+        isBlocked: isVerifiedAdmin ? false : Boolean(profileRow.is_blocked),
+        isVerified: Boolean(profileRow.is_verified),
+        show_recovery_modal: isVerifiedAdmin ? false : (profileRow.show_recovery_modal || false),
         lastIp: profileRow.last_ip || ''
       };
     } catch (e: any) {
@@ -278,7 +325,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (session?.user) {
         setAuthError(null);
         const p = await fetchProfileDeduplicated(session.user, true);
-        if (p && !p.isBlocked) {
+        if (p && (!p.isBlocked || isAdminRecord(p))) {
           setUser(session.user);
           setProfileState(p);
         }
@@ -312,7 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const p = await fetchProfileDeduplicated(session.user);
         if (!mounted || seq !== syncSeqRef.current) return;
 
-        if (p?.isBlocked) {
+        if (p?.isBlocked && !isAdminRecord(p)) {
           supabase.auth.signOut().catch(() => {});
           setUser(null);
           setProfileState(null);
@@ -484,7 +531,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const deviceSummary = getDeviceSummary();
       const timeStr = formatBdTime();
 
-      if (p?.isBlocked) {
+      if (p?.isBlocked && !isAdminRecord(p)) {
         sendTelegramMessage(
           `🚫 <b>Blocked Account Login Attempt</b>\n\n` +
           `👤 <b>Name:</b> ${escapeTelegramHtml(displayName)}\n` +
@@ -559,6 +606,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     setAuthError(null);
+    try {
+      sessionStorage.removeItem(PANEL_MODE_STORAGE_KEY);
+    } catch {}
     const { error } = await supabase.auth.signOut();
     if (error) {
       setAuthError(error.message);
@@ -566,10 +616,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setUser(null);
     setProfileState(null);
+    setPanelMode('user');
   };
 
+  const isAdmin = Boolean(user && profile && isAdminRecord(profile));
+  const effectivePanelMode: PanelMode = isAdmin ? panelMode : 'user';
+
   return (
-    <AuthContext.Provider value={{ user, profile, loading, authError, signInWithEmail, signUpWithEmail, logout, refreshProfile }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        profile,
+        isAdmin,
+        panelMode: effectivePanelMode,
+        switchPanelMode,
+        loading,
+        authError,
+        signInWithEmail,
+        signUpWithEmail,
+        logout,
+        refreshProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

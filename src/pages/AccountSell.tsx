@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 import { sendTelegramMessage } from '../lib/telegram';
+import { fixCompletedGmailTypo, normalizeGmailAddress, isValidEmailFormat } from '../lib/emailUtils';
 
 export default function AccountSell() {
   const { type } = useParams();
@@ -28,6 +29,7 @@ export default function AccountSell() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [gmailAutoFixed, setGmailAutoFixed] = useState(false);
   const [formData, setFormData] = useState({
     gmailAccount: '',
     gmailPassword: '',
@@ -114,8 +116,17 @@ export default function AccountSell() {
           profileLink: `https://instagram.com/${formData.igUsername}`
         };
       } else {
+        const correctedGmail = normalizeGmailAddress(formData.gmailAccount);
+        if (!isValidEmailFormat(correctedGmail)) {
+          setError('দয়া করে সঠিক একটি জিমেইল এড্রেস লিখুন।');
+          setSubmitting(false);
+          return;
+        }
+        if (correctedGmail !== formData.gmailAccount) {
+          setFormData(prev => ({ ...prev, gmailAccount: correctedGmail }));
+        }
         credentials = {
-          email: formData.gmailAccount,
+          email: correctedGmail,
           password: formData.gmailPassword,
           recoveryEmail: 'Not provided'
         };
@@ -140,7 +151,7 @@ export default function AccountSell() {
       let details = '';
       if (isFb) details = formData.fbUid || formData.fbEmailPhone;
       else if (isIg) details = formData.igUsername;
-      else details = formData.gmailAccount;
+      else details = credentials.email || formData.gmailAccount;
       
       const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> ${submissionType.toUpperCase()} Account\n👤 <b>User:</b> ${user.email}\n📝 <b>Details:</b> ${details}\n💰 <b>Price:</b> ৳${price}`;
       sendTelegramMessage(message);
@@ -157,8 +168,8 @@ export default function AccountSell() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+      <div className="min-h-screen flex items-center justify-center bg-transparent dark:bg-slate-950 text-slate-900 dark:text-white transition-colors">
+        <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-500" />
       </div>
     );
   }
@@ -166,26 +177,26 @@ export default function AccountSell() {
   const isActive = (isFb && settings?.fb_status !== false) || (isIg && settings?.ig_status !== false) || (isGmail && settings?.gmail_status !== false);
   
   let Icon = Mail;
-  let color = 'text-rose-400';
+  let color = 'text-rose-600 dark:text-rose-400';
   let bg = 'bg-rose-500/10 border-rose-500/20';
   let title = 'Sell Gmail Account';
   let price = settings?.gmail_price;
   let targetPassword = settings?.gmail_password;
   
   if (isFb) {
-    Icon = Facebook; color = 'text-blue-400'; bg = 'bg-blue-500/10 border-blue-500/20'; title = 'Sell Facebook Account'; price = settings?.fb_price; targetPassword = settings?.fb_password;
+    Icon = Facebook; color = 'text-blue-600 dark:text-blue-400'; bg = 'bg-blue-500/10 border-blue-500/20'; title = 'Sell Facebook Account'; price = settings?.fb_price; targetPassword = settings?.fb_password;
   } else if (isIg) {
-    Icon = Instagram; color = 'text-pink-400'; bg = 'bg-pink-500/10 border-pink-500/20'; title = 'Sell Instagram Account'; price = settings?.ig_price; targetPassword = settings?.ig_password;
+    Icon = Instagram; color = 'text-pink-600 dark:text-pink-400'; bg = 'bg-pink-500/10 border-pink-500/20'; title = 'Sell Instagram Account'; price = settings?.ig_price; targetPassword = settings?.ig_password;
   }
 
   if (success) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-white text-center">
-        <div className="w-20 h-20 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full flex items-center justify-center mb-6 shadow-xl">
+      <div className="min-h-screen bg-transparent dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-900 dark:text-white text-center transition-colors">
+        <div className="w-20 h-20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-full flex items-center justify-center mb-6 shadow-xl">
           <CheckCircle2 className="w-10 h-10" />
         </div>
         <h2 className="text-2xl font-black mb-2">সফলভাবে সাবমিট হয়েছে!</h2>
-        <p className="text-slate-400 text-sm max-w-sm mb-8">
+        <p className="text-slate-600 dark:text-slate-400 text-sm max-w-sm mb-8">
           আপনার তথ্যটি আমাদের অ্যাডমিন প্যানেলে জমা দেওয়া হয়েছে। এডমিন ভেরিফাই করার পর আপনার ব্যালেন্সে টাকা যুক্ত করে দেওয়া হবে।
         </p>
         <Link to="/" className="w-full max-w-xs flex justify-center py-4 rounded-2xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-lg">
@@ -196,16 +207,16 @@ export default function AccountSell() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 font-sans pb-20 relative text-slate-100">
-      <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-slate-900 to-transparent -z-10"></div>
+    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-20 relative text-slate-900 dark:text-slate-100 transition-colors duration-200">
+      <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-indigo-100/70 via-slate-50 to-transparent dark:from-slate-900 dark:via-transparent dark:to-transparent -z-10"></div>
       
-      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-white/85 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link to="/" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
-            <h1 className="text-lg sm:text-xl font-black text-white">{title}</h1>
+            <Link to="/" className="p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-300" /></Link>
+            <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{title}</h1>
           </div>
-          <Link to={`/history?filter=${isGmail ? 'gmail' : isFb ? 'fb' : 'ig'}`} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold border transition ${bg} ${color} hover:bg-slate-800`}>
+          <Link to={`/history?filter=${isGmail ? 'gmail' : isFb ? 'fb' : 'ig'}`} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold border transition ${bg} ${color} hover:opacity-80 dark:hover:bg-slate-800`}>
             হিস্টরি (History)
           </Link>
         </div>
@@ -213,38 +224,38 @@ export default function AccountSell() {
 
       <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto">
         {!isActive ? (
-          <div className="max-w-xl mx-auto flex flex-col items-center justify-center mt-12 text-slate-400 bg-slate-900/60 backdrop-blur-md p-8 rounded-[2rem] border border-slate-800 shadow-xl">
-            <div className="w-20 h-20 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-full flex items-center justify-center mb-4 shadow-inner">
+          <div className="max-w-xl mx-auto flex flex-col items-center justify-center mt-12 text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900/60 backdrop-blur-md p-8 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-lg dark:shadow-xl">
+            <div className="w-20 h-20 bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 rounded-full flex items-center justify-center mb-4 shadow-inner">
                <Info className="w-10 h-10" />
             </div>
-            <h2 className="text-xl font-black text-slate-200">বর্তমানে এই কাজটি বন্ধ আছে</h2>
-            <p className="mt-2 text-xs text-center text-slate-400">Currently this task is closed. দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন বা অন্য সার্ভিসটি ট্রাই করুন।</p>
+            <h2 className="text-xl font-black text-slate-900 dark:text-slate-200">বর্তমানে এই কাজটি বন্ধ আছে</h2>
+            <p className="mt-2 text-xs text-center text-slate-500 dark:text-slate-400">Currently this task is closed. দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন বা অন্য সার্ভিসটি ট্রাই করুন।</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Rate, Target Password, Rules */}
             <div className="lg:col-span-5 space-y-5">
               {/* Current Rate Panel */}
-              <div className="bg-slate-900/60 backdrop-blur-md p-6 rounded-[2rem] shadow-sm border border-slate-850 flex justify-between items-center">
+              <div className="bg-white dark:bg-slate-900/60 backdrop-blur-md p-6 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-850 flex justify-between items-center">
                 <div className="flex items-center gap-4">
                   <div className={`w-14 h-14 ${bg} ${color} rounded-2xl flex items-center justify-center shadow-inner border`}>
                     <Icon className="w-7 h-7" />
                   </div>
                   <div>
-                    <p className="text-[10px] text-slate-400 font-bold mb-0.5 uppercase tracking-wider">প্রতিটি অ্যাকাউন্টের মূল্য (Current Rate)</p>
-                    <p className="text-2xl sm:text-3xl font-black text-indigo-400">৳ {price || '0.00'}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mb-0.5 uppercase tracking-wider">প্রতিটি অ্যাকাউন্টের মূল্য (Current Rate)</p>
+                    <p className="text-2xl sm:text-3xl font-black text-indigo-600 dark:text-indigo-400">৳ {price || '0.00'}</p>
                   </div>
                 </div>
               </div>
 
               {/* Target Password Notice */}
               {targetPassword && (
-                <div className="bg-indigo-950/40 backdrop-blur-md border border-indigo-500/20 p-6 rounded-[2rem] flex gap-4 text-xs text-indigo-300 shadow-sm">
-                  <Info className="w-5 h-5 flex-shrink-0 text-indigo-400 mt-0.5" />
+                <div className="bg-indigo-50 dark:bg-indigo-950/40 backdrop-blur-md border border-indigo-200 dark:border-indigo-500/20 p-6 rounded-[2rem] flex gap-4 text-xs text-indigo-700 dark:text-indigo-300 shadow-sm">
+                  <Info className="w-5 h-5 flex-shrink-0 text-indigo-600 dark:text-indigo-400 mt-0.5" />
                   <div className="min-w-0 flex-1">
-                     <p className="font-extrabold mb-2 text-slate-200 leading-relaxed">অ্যাকাউন্ট তৈরি করার সময় পাসওয়ার্ড অবশ্যই নিচের দেওয়া পাসওয়ার্ডটি ব্যবহার করবেন:</p>
+                     <p className="font-extrabold mb-2 text-slate-800 dark:text-slate-200 leading-relaxed">অ্যাকাউন্ট তৈরি করার সময় পাসওয়ার্ড অবশ্যই নিচের দেওয়া পাসওয়ার্ডটি ব্যবহার করবেন:</p>
                      <div className="flex flex-wrap items-center gap-2">
-                       <span className="bg-slate-950 px-4 py-2.5 rounded-xl font-mono font-bold border border-slate-800 text-indigo-400 select-all tracking-wider text-sm break-all">
+                       <span className="bg-white dark:bg-slate-950 px-4 py-2.5 rounded-xl font-mono font-bold border border-indigo-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-400 select-all tracking-wider text-sm break-all">
                           {targetPassword}
                        </span>
                        <button 
@@ -253,7 +264,7 @@ export default function AccountSell() {
                            navigator.clipboard.writeText(targetPassword);
                            alert('পাসওয়ার্ড কপি করা হয়েছে!');
                          }} 
-                         className="bg-indigo-600/20 hover:bg-indigo-600/40 p-2.5 rounded-xl text-indigo-400 hover:text-indigo-300 border border-indigo-500/10 transition" 
+                         className="bg-indigo-600/15 hover:bg-indigo-600/30 p-2.5 rounded-xl text-indigo-700 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300 border border-indigo-500/20 transition" 
                          title="Copy Password"
                        >
                          <Copy className="w-4 h-4" />
@@ -264,9 +275,9 @@ export default function AccountSell() {
               )}
 
               {pageRule && (
-                <div className="bg-amber-500/10 border border-amber-500/20 p-5 rounded-2xl flex items-start gap-3">
-                  <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-                  <div className="text-sm font-medium text-amber-200/90 whitespace-pre-wrap leading-relaxed">
+                <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/20 p-5 rounded-2xl flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-500 shrink-0 mt-0.5" />
+                  <div className="text-sm font-medium text-amber-900 dark:text-amber-200/90 whitespace-pre-wrap leading-relaxed">
                     {pageRule}
                   </div>
                 </div>
@@ -276,45 +287,45 @@ export default function AccountSell() {
             {/* Right Column: Submit Credentials Form */}
             <div className="lg:col-span-7 space-y-4">
               {error && (
-                <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-300 rounded-2xl text-xs font-bold">
+                <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 rounded-2xl text-xs font-bold">
                   {error}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-5 bg-slate-900/60 backdrop-blur-md p-6 sm:p-8 rounded-[2rem] shadow-xl border border-slate-850">
+              <form onSubmit={handleSubmit} className="space-y-5 bg-white dark:bg-slate-900/60 backdrop-blur-md p-6 sm:p-8 rounded-[2rem] shadow-lg dark:shadow-xl border border-slate-200 dark:border-slate-850">
                 {isFb && (
                   <>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">User ID (Facebook UID)</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">User ID (Facebook UID)</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.fbUid} 
                         onChange={e => setFormData({...formData, fbUid: e.target.value})}
                         placeholder="Facebook user ID"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Password</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Password</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.fbPassword} 
                         onChange={e => setFormData({...formData, fbPassword: e.target.value})}
                         placeholder="Password"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Cookies</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Cookies</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.fb2FA} 
                         onChange={e => setFormData({...formData, fb2FA: e.target.value})}
                         placeholder="Cookies"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                   </>
@@ -323,36 +334,36 @@ export default function AccountSell() {
                 {isIg && (
                   <>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Instagram Username</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Instagram Username</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.igUsername} 
                         onChange={e => setFormData({...formData, igUsername: e.target.value})}
                         placeholder="Instagram user ID"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Instagram Password</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Instagram Password</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.igPassword} 
                         onChange={e => setFormData({...formData, igPassword: e.target.value})}
                         placeholder="Password"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">2FA Secret Key (2FA কোড জেনারেটর কোড)</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">2FA Secret Key (2FA কোড জেনারেটর কোড)</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.ig2FA} 
                         onChange={e => setFormData({...formData, ig2FA: e.target.value})}
                         placeholder="2FA secret key"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                   </>
@@ -361,25 +372,46 @@ export default function AccountSell() {
                 {isGmail && (
                   <>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Gmail Email Address (জিমেইল এড্রেস)</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Gmail Email Address (জিমেইল এড্রেস)</label>
                       <input 
-                        type="email" 
+                        type="text"
+                        inputMode="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         required 
                         value={formData.gmailAccount} 
-                        onChange={e => setFormData({...formData, gmailAccount: e.target.value})}
+                        onChange={e => {
+                          const raw = e.target.value;
+                          const fixed = fixCompletedGmailTypo(raw);
+                          setGmailAutoFixed(fixed !== raw.trim());
+                          setFormData({ ...formData, gmailAccount: fixed });
+                        }}
+                        onBlur={() => {
+                          const normalized = normalizeGmailAddress(formData.gmailAccount);
+                          if (normalized !== formData.gmailAccount) {
+                            setGmailAutoFixed(true);
+                            setFormData(prev => ({ ...prev, gmailAccount: normalized }));
+                          }
+                        }}
                         placeholder="Email address"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
+                      {gmailAutoFixed && (
+                        <p className="mt-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                          স্বয়ংক্রিয়ভাবে সঠিক @gmail.com-এ রূপান্তর করা হয়েছে ✓
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-2">Password</label>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Password</label>
                       <input 
                         type="text" 
                         required 
                         value={formData.gmailPassword} 
                         onChange={e => setFormData({...formData, gmailPassword: e.target.value})}
                         placeholder="Password"
-                        className="w-full bg-slate-950 border border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
                     </div>
                   </>

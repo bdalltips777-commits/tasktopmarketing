@@ -89,63 +89,63 @@ export default function Refer() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+      <div className="min-h-screen flex items-center justify-center bg-transparent dark:bg-slate-950 text-slate-900 dark:text-white transition-colors">
+        <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-500" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 font-sans pb-20 relative text-slate-100">
-      <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-indigo-950/40 to-transparent -z-10"></div>
+    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-20 relative text-slate-900 dark:text-slate-100 transition-colors duration-200">
+      <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-indigo-100/70 via-slate-50 to-transparent dark:from-indigo-950/40 dark:via-transparent dark:to-transparent -z-10"></div>
       
-      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/70 border-b border-slate-900">
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-white/85 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center gap-4">
-          <Link to="/" className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-300" /></Link>
-          <h1 className="text-lg sm:text-xl font-black text-white">Refer & Earn (রেফার)</h1>
+          <Link to="/" className="p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-300" /></Link>
+          <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">Refer & Earn (রেফার)</h1>
         </div>
       </header>
 
       <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto mt-2">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Invite Friends Card */}
-          <div className="lg:col-span-5 bg-slate-900/60 backdrop-blur-md border border-slate-850 p-6 sm:p-8 rounded-[2rem] shadow-xl text-center">
-             <div className="w-24 h-24 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-slate-850 p-6 sm:p-8 rounded-[2rem] shadow-lg dark:shadow-xl text-center">
+             <div className="w-24 h-24 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
                <Users className="w-12 h-12" />
              </div>
              
-             <h2 className="text-3xl font-black text-white mb-2">Invite Friends</h2>
-             <p className="text-slate-400 font-bold text-xs sm:text-sm mb-4 leading-relaxed">
-               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং প্রতিটি সফল জিমেইল/ফেসবুক বিক্রিতে লাভ করুন <span className="text-indigo-400 font-extrabold">৳{settings?.referral_bonus || '0.00'}</span> বোনাস!
+             <h2 className="text-3xl font-black text-slate-900 dark:text-white mb-2">Invite Friends</h2>
+             <p className="text-slate-600 dark:text-slate-400 font-bold text-xs sm:text-sm mb-4 leading-relaxed">
+               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং প্রতিটি সফল জিমেইল/ফেসবুক বিক্রিতে লাভ করুন <span className="text-indigo-600 dark:text-indigo-400 font-extrabold">৳{settings?.referral_bonus || '0.00'}</span> বোনাস!
              </p>
 
-             <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-6 text-left flex items-start gap-2">
-               <Info className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-               <p className="text-[11px] font-bold text-amber-300">সফল রেফার হতে একটি জিমেইলের কাজ সম্পূর্ণ করতে হবে।</p>
+             <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/20 rounded-xl p-3 mb-6 text-left flex items-start gap-2">
+               <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+               <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">সফল রেফার হতে একটি জিমেইলের কাজ সম্পূর্ণ করতে হবে।</p>
              </div>
              
-             <div className="bg-slate-950 border border-slate-850 rounded-2xl p-4 flex gap-2 items-center">
+             <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl p-4 flex gap-2 items-center">
                <input 
                  type="text" 
                  readOnly 
                  value={referralLink} 
-                 className="flex-1 bg-transparent text-xs font-mono text-indigo-300 outline-none truncate" 
+                 className="flex-1 bg-transparent text-xs font-mono text-indigo-700 dark:text-indigo-300 outline-none truncate" 
                />
                <button 
                  onClick={handleCopy} 
                  className="bg-indigo-600 hover:bg-indigo-700 text-white p-3.5 rounded-xl transition shadow-md shrink-0"
                  title="কপি করুন"
                >
-                  {copied ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
+                  {copied ? <Check className="w-5 h-5 text-emerald-300 dark:text-emerald-400" /> : <Copy className="w-5 h-5" />}
                </button>
              </div>
           </div>
 
           {/* Right Column: Referrals List */}
-          <div className="lg:col-span-7 bg-slate-900/60 border border-slate-850 p-6 sm:p-8 rounded-[2rem] shadow-xl">
-            <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
-              <h3 className="text-base font-black text-white">আপনার রেফার তালিকা (Referrals)</h3>
-              <span className="text-xs font-bold text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-full border border-indigo-500/20">
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-850 p-6 sm:p-8 rounded-[2rem] shadow-lg dark:shadow-xl">
+            <div className="flex items-center justify-between mb-4 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">আপনার রেফার তালিকা (Referrals)</h3>
+              <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-full border border-indigo-500/20">
                 মোট: {referredUsers.length}
               </span>
             </div>
@@ -171,20 +171,20 @@ export default function Refer() {
                     }
                   }
                   return (
-                    <div key={i} className="flex justify-between items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-2">
+                    <div key={i} className="flex justify-between items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 gap-2">
                       <div className="flex flex-col gap-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-300 truncate">{resolvedRef.profiles?.full_name || 'Unknown'}</p>
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-300 truncate">{resolvedRef.profiles?.full_name || 'Unknown'}</p>
                         <p className="text-[11px] font-mono text-slate-500 truncate">
                           {maskedEmail !== 'Unknown' ? maskedEmail : (resolvedRef.profiles?.email || 'Unknown')}
                         </p>
                       </div>
                       <div className="shrink-0">
                         {resolvedRef.status === 'Active' ? (
-                          <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20">এক্টিভ (Active)</span>
+                          <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20">এক্টিভ (Active)</span>
                         ) : resolvedRef.status === 'Pending' ? (
-                          <span className="text-[10px] font-black text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20">পেন্ডিং (Pending)</span>
+                          <span className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20">পেন্ডিং (Pending)</span>
                         ) : (
-                          <span className="text-[10px] font-black text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-full border border-rose-500/20">ব্যর্থ (Expired)</span>
+                          <span className="text-[10px] font-black text-rose-700 dark:text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-full border border-rose-500/20">ব্যর্থ (Expired)</span>
                         )}
                       </div>
                     </div>

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { Link } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
+import { isAdminRecord } from '../lib/adminAccess';
+import PanelModeSwitch from '../components/PanelModeSwitch';
 import WithdrawControlPanel from '../components/WithdrawControlPanel';
 import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
 import DepositAdminPanel from '../components/DepositAdminPanel';
+import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -32,10 +35,30 @@ import {
   loadDepositSettings,
   saveDepositSettings,
 } from '../lib/depositConfig';
+import {
+  VerificationFeeConfig,
+  DEFAULT_VERIFICATION_FEE_CONFIG,
+  loadVerificationFeeConfig,
+  saveVerificationFeeConfig,
+} from '../lib/verificationFeeConfig';
+import {
+  AutoBanConfig,
+  DEFAULT_AUTO_BAN_CONFIG,
+  loadAutoBanConfig,
+  saveAutoBanConfig,
+} from '../lib/autoBanConfig';
+import {
+  MicroJobMeta,
+  DEFAULT_MICRO_JOB_META,
+  loadMicroJobMetaMap,
+  saveMicroJobMeta,
+  deleteMicroJobMeta,
+  resolveJobDetails,
+} from '../lib/microJobMetaConfig';
 
 export default function Admin() {
-  const { user, profile } = useAuth();
-  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
+  const { user, profile, isAdmin, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
   
   const [settings, setSettings] = useState<any>({
     gmail_price: 10.00,
@@ -68,8 +91,34 @@ export default function Admin() {
   const [submissionSearchQuery, setSubmissionSearchQuery] = useState('');
   const [submissionFilterCategory, setSubmissionFilterCategory] = useState('All');
   const [copiedEmails, setCopiedEmails] = useState(false);
+  const [copiedAddressesOnly, setCopiedAddressesOnly] = useState(false);
+  const [copiedSheet, setCopiedSheet] = useState(false);
+  const [showSheetModal, setShowSheetModal] = useState(false);
+  const [sheetIncludeHeaders, setSheetIncludeHeaders] = useState(true);
   const [withdrawalsTab, setWithdrawalsTab] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
-  const [newJob, setNewJob] = useState({ title: '', description: '', reward_amount: '', require_screenshot: false });
+  const [newJob, setNewJob] = useState({
+    title: '',
+    description: '',
+    instructions: '',
+    region: DEFAULT_MICRO_JOB_META.region,
+    duration: DEFAULT_MICRO_JOB_META.duration,
+    max_workers: String(DEFAULT_MICRO_JOB_META.max_workers),
+    reward_amount: '',
+    require_screenshot: false,
+  });
+  const [microJobMetaMap, setMicroJobMetaMap] = useState<Record<string, MicroJobMeta>>({});
+  const [editingMicroJob, setEditingMicroJob] = useState<{
+    id: string;
+    title: string;
+    description: string;
+    instructions: string;
+    region: string;
+    duration: string;
+    max_workers: string;
+    reward_amount: string;
+    require_screenshot: boolean;
+  } | null>(null);
+  const [savingMicroJobEdit, setSavingMicroJobEdit] = useState(false);
   const [dailyJobs, setDailyJobs] = useState<any[]>([]);
   const [newDailyJob, setNewDailyJob] = useState({ title: '', description: '', reward_amount: '', require_screenshot: false });
   const [giftCodes, setGiftCodes] = useState<any[]>([]);
@@ -109,6 +158,17 @@ export default function Admin() {
   const [depositSettings, setDepositSettings] = useState<DepositSettingsConfig>(DEFAULT_DEPOSIT_SETTINGS);
   const [savingDepositSettings, setSavingDepositSettings] = useState(false);
   const [deposits, setDeposits] = useState<any[]>([]);
+
+  // Account Verification Fee ("Add Fee") states
+  const [verificationFeeConfig, setVerificationFeeConfig] = useState<VerificationFeeConfig>(
+    DEFAULT_VERIFICATION_FEE_CONFIG
+  );
+  const [savingVerificationFeeConfig, setSavingVerificationFeeConfig] = useState(false);
+  const [verificationFeeRequests, setVerificationFeeRequests] = useState<any[]>([]);
+
+  // Auto-Suspend / Success Rate Control states
+  const [autoBanConfig, setAutoBanConfig] = useState<AutoBanConfig>(DEFAULT_AUTO_BAN_CONFIG);
+  const [savingAutoBanConfig, setSavingAutoBanConfig] = useState(false);
 
   // Confirmation modal states
   const [userToBlock, setUserToBlock] = useState<any | null>(null);
@@ -164,8 +224,9 @@ export default function Admin() {
   };
 
   useEffect(() => {
+    if (!isAdmin) return;
     fetchAdminData();
-  }, []);
+  }, [isAdmin]);
 
   const fetchAdminData = async () => {
     setLoading(true);
@@ -188,16 +249,22 @@ export default function Admin() {
         setPageRules(rulesMap);
       }
 
-      const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg] = await Promise.all([
+      const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg, loadedVerifyFeeCfg, loadedAutoBanCfg, loadedMicroJobMeta] = await Promise.all([
         loadWithdrawSettings(),
         loadDailyTargetsConfig(),
         loadLuckySpinConfig(),
         loadDepositSettings(),
+        loadVerificationFeeConfig(),
+        loadAutoBanConfig(),
+        loadMicroJobMetaMap(),
       ]);
       setWithdrawSettings(loadedWithdrawCfg);
       setDailyTargetsConfig(loadedTargetsCfg);
       setLuckySpinConfig(loadedSpinCfg);
       setDepositSettings(loadedDepositCfg);
+      setVerificationFeeConfig(loadedVerifyFeeCfg);
+      setAutoBanConfig(loadedAutoBanCfg);
+      setMicroJobMetaMap(loadedMicroJobMeta);
 
       let allSubmissions: any[] = [];
       
@@ -441,6 +508,22 @@ export default function Admin() {
           );
         }
       } catch {}
+
+      try {
+        const { data: verifyResp, error: vErr } = await supabase
+          .from('verification_fees')
+          .select('*, profiles (id, full_name, email)')
+          .order('created_at', { ascending: false });
+        if (!vErr && verifyResp) {
+          setVerificationFeeRequests(
+            verifyResp.map((v: any) => ({
+              ...v,
+              user_name: v.profiles?.full_name || 'Unknown',
+              user_email: v.profiles?.email || '',
+            }))
+          );
+        }
+      } catch {}
     } catch (e) {
       console.error('Error fetching admin data:', e);
     } finally {
@@ -537,6 +620,24 @@ export default function Admin() {
       showToast('Error saving withdraw settings: ' + (e?.message || 'Unknown error'), 'error');
     } finally {
       setSavingWithdrawSettings(false);
+    }
+  };
+
+  const handleSaveAutoBanConfig = async (cfgToSave?: AutoBanConfig) => {
+    const targetCfg = cfgToSave || autoBanConfig;
+    setSavingAutoBanConfig(true);
+    try {
+      const res = await saveAutoBanConfig(targetCfg);
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to save auto-ban settings');
+      }
+      setAutoBanConfig(targetCfg);
+      showToast('সাকসেস রেট ও অটো-ব্যান সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving auto-ban settings: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingAutoBanConfig(false);
     }
   };
 
@@ -654,6 +755,145 @@ export default function Admin() {
     }
   };
 
+  const handleSaveVerificationFeeConfig = async (cfgToSave?: VerificationFeeConfig) => {
+    const targetCfg = cfgToSave || verificationFeeConfig;
+    setSavingVerificationFeeConfig(true);
+    try {
+      const res = await saveVerificationFeeConfig(targetCfg);
+      if (!res.success) throw new Error(res.error || 'Failed to save verification fee settings');
+      showToast('এড ফি / ভেরিফিকেশন ফি সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error saving verification fee settings: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingVerificationFeeConfig(false);
+    }
+  };
+
+  const handleApproveVerificationFee = async (req: any) => {
+    setActioningId(req.id);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('approve_verification_fee', {
+        p_fee_id: req.id,
+      });
+
+      if (rpcErr) {
+        if (rpcErr.message?.includes('Could not find the function')) {
+          const { error: updReqErr } = await supabase
+            .from('verification_fees')
+            .update({ status: 'Approved', processed_at: new Date().toISOString() })
+            .eq('id', req.id)
+            .eq('status', 'Pending');
+          if (updReqErr) throw new Error(updReqErr.message);
+
+          const { error: updProfErr } = await supabase
+            .from('profiles')
+            .update({ is_verified: true })
+            .eq('id', req.user_id);
+          if (updProfErr) throw new Error(updProfErr.message);
+        } else {
+          throw new Error(rpcErr.message);
+        }
+      } else {
+        const result = Array.isArray(data) ? data[0] : data;
+        if (!result?.success) {
+          throw new Error(result?.error || 'Could not approve verification request');
+        }
+      }
+
+      setVerificationFeeRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'Approved' } : r))
+      );
+      setUsersData((prev) =>
+        prev.map((u) => (u.id === req.user_id ? { ...u, is_verified: true } : u))
+      );
+      showToast('একাউন্ট সফলভাবে ভেরিফাই ও অ্যাপ্রুভ করা হয়েছে!', 'success');
+
+      void sendTelegramMessage(
+        `✅ <b>Account Verified (Add Fee Approved)</b>\n\n` +
+          `👤 <b>User:</b> ${escapeTelegramHtml(req.user_name || 'User')}\n` +
+          `📧 <b>Email:</b> ${escapeTelegramHtml(req.user_email || '')}\n` +
+          `📱 <b>Method:</b> ${escapeTelegramHtml(req.payment_method)}\n` +
+          `💰 <b>Fee Paid:</b> ৳${Number(req.amount).toFixed(2)}\n` +
+          `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(req.transaction_id)}</code>\n` +
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+      );
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error approving verification fee: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setActioningId(null);
+    }
+  };
+
+  const handleRejectVerificationFee = async (req: any) => {
+    setActioningId(req.id);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('reject_verification_fee', {
+        p_fee_id: req.id,
+        p_note: '',
+      });
+
+      if (rpcErr) {
+        if (rpcErr.message?.includes('Could not find the function')) {
+          const { error: updErr } = await supabase
+            .from('verification_fees')
+            .update({ status: 'Rejected', processed_at: new Date().toISOString() })
+            .eq('id', req.id)
+            .eq('status', 'Pending');
+          if (updErr) throw new Error(updErr.message);
+        } else {
+          throw new Error(rpcErr.message);
+        }
+      } else {
+        const result = Array.isArray(data) ? data[0] : data;
+        if (!result?.success) {
+          throw new Error(result?.error || 'Could not reject verification request');
+        }
+      }
+
+      setVerificationFeeRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'Rejected' } : r))
+      );
+      showToast('ভেরিফিকেশন রিকোয়েস্ট রিজেক্ট করা হয়েছে।', 'success');
+
+      void sendTelegramMessage(
+        `❌ <b>Verification Fee Rejected</b>\n\n` +
+          `👤 <b>User:</b> ${escapeTelegramHtml(req.user_name || 'User')}\n` +
+          `📧 <b>Email:</b> ${escapeTelegramHtml(req.user_email || '')}\n` +
+          `📱 <b>Method:</b> ${escapeTelegramHtml(req.payment_method)}\n` +
+          `💰 <b>Amount:</b> ৳${Number(req.amount).toFixed(2)}\n` +
+          `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(req.transaction_id)}</code>\n` +
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+      );
+    } catch (e: any) {
+      console.error(e);
+      showToast('Error rejecting verification fee: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setActioningId(null);
+    }
+  };
+
+  const handleToggleUserVerified = async (usr: any) => {
+    const nextVal = !usr.is_verified;
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_verified: nextVal })
+        .eq('id', usr.id);
+      if (error) throw new Error(error.message);
+      setUsersData((prev) =>
+        prev.map((u) => (u.id === usr.id ? { ...u, is_verified: nextVal } : u))
+      );
+      showToast(
+        nextVal ? 'ইউজার একাউন্ট ভেরিফাই করা হয়েছে ✓' : 'ইউজারের ভেরিফিকেশন বাতিল করা হয়েছে',
+        'success'
+      );
+    } catch (e: any) {
+      showToast('Error updating verification status: ' + (e?.message || 'Unknown error'), 'error');
+    }
+  };
+
   const saveSettings = async () => {
     setSaving(true);
     try {
@@ -692,12 +932,14 @@ export default function Admin() {
           const { error: fallbackError } = await supabase.from('system_settings').upsert(payload);
           if (fallbackError) throw new Error(fallbackError.message);
           await saveWithdrawSettings(withdrawSettings);
+          await saveAutoBanConfig(autoBanConfig);
           showToast('Settings saved! (Note: run SUPABASE_SETUP.sql to update columns)', 'success');
           return;
         }
         throw new Error(error.message);
       }
       await saveWithdrawSettings(withdrawSettings);
+      await saveAutoBanConfig(autoBanConfig);
       showToast('Settings saved successfully!', 'success');
     } catch (e: any) {
       console.error(e);
@@ -938,63 +1180,74 @@ export default function Admin() {
       }));
       showToast('Submission rejected successfully!', 'success');
 
-      // Auto-Ban Logic
+      // Auto-Ban Logic (Admin Controlled)
       try {
-        const getCounts = async (table: string) => {
-          const { data } = await supabase
-            .from(table)
-            .select('status')
-            .eq('user_id', submission.user_id)
-            .in('status', ['Approved', 'Rejected']);
-          return data || [];
-        };
+        const latestAutoBan = await loadAutoBanConfig();
+        setAutoBanConfig(latestAutoBan);
 
-        const [s1, s2, s3] = await Promise.all([
-          getCounts('submissions'),
-          getCounts('micro_job_submissions'),
-          getCounts('daily_job_submissions')
-        ]);
+        if (latestAutoBan.enabled) {
+          const getCounts = async (table: string) => {
+            const { data } = await supabase
+              .from(table)
+              .select('status')
+              .eq('user_id', submission.user_id)
+              .in('status', ['Approved', 'Rejected']);
+            return data || [];
+          };
 
-        const allUserSubs = [...s1, ...s2, ...s3];
-        const approvedCount = allUserSubs.filter(s => s.status === 'Approved').length;
-        const rejectedCount = allUserSubs.filter(s => s.status === 'Rejected').length;
-        const totalReviewed = approvedCount + rejectedCount;
+          const [s1, s2, s3] = await Promise.all([
+            getCounts('submissions'),
+            getCounts('micro_job_submissions'),
+            getCounts('daily_job_submissions')
+          ]);
 
-        if (totalReviewed >= 5) {
-          const successRate = (approvedCount / totalReviewed) * 100;
-          if (successRate < 33.33) {
-            const { error: banError } = await supabase
-              .from('profiles')
-              .update({ is_blocked: true })
-              .eq('id', submission.user_id);
+          const allUserSubs = [...s1, ...s2, ...s3];
+          const approvedCount = allUserSubs.filter(s => s.status === 'Approved').length;
+          const rejectedCount = allUserSubs.filter(s => s.status === 'Rejected').length;
+          const totalReviewed = approvedCount + rejectedCount;
 
-            if (!banError) {
-              setUsersData(prev => prev.map(u => u.id === submission.user_id ? { ...u, is_blocked: true } : u));
-
+          if (totalReviewed >= latestAutoBan.min_reviewed_count) {
+            const successRate = (approvedCount / totalReviewed) * 100;
+            if (successRate < latestAutoBan.min_success_rate) {
+              // Admin accounts are strictly immune to auto-suspension even if success rate drops
               let targetUser = usersData.find(u => u.id === submission.user_id) || submission.user;
-              if (!targetUser?.email || !targetUser?.last_ip) {
-                const { data: freshProfile } = await supabase
-                  .from('profiles')
-                  .select('*')
-                  .eq('id', submission.user_id)
-                  .single();
-                if (freshProfile) targetUser = freshProfile;
+              const { data: freshProfile } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', submission.user_id)
+                .single();
+              if (freshProfile) targetUser = freshProfile;
+
+              if (isAdminRecord(targetUser)) {
+                return;
               }
 
-              sendTelegramMessage(
-                `🚨 <b>Account Auto-Suspended!</b>\n\n` +
-                `👤 <b>Name:</b> ${escapeTelegramHtml(targetUser?.full_name || 'N/A')}\n` +
-                `📧 <b>Email:</b> ${escapeTelegramHtml(targetUser?.email || 'N/A')}\n` +
-                `🆔 <b>User ID:</b> <code>${escapeTelegramHtml(submission.user_id)}</code>\n` +
-                `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(targetUser?.last_ip || 'Unknown')}</code>\n` +
-                `📊 <b>Success Rate:</b> ${successRate.toFixed(1)}% (${approvedCount} Approved / ${rejectedCount} Rejected)\n` +
-                `⚠️ <b>Reason:</b> Auto-suspended (Success rate dropped below 33.33%)\n` +
-                `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
-              );
+              const { error: banError } = await supabase
+                .from('profiles')
+                .update({ is_blocked: true })
+                .eq('id', submission.user_id);
 
-              showToast('User has been auto-banned due to a success rate below 33%.', 'error');
-            } else {
-              console.error("Auto-ban failed:", banError);
+              if (!banError) {
+                setUsersData(prev => prev.map(u => u.id === submission.user_id ? { ...u, is_blocked: true } : u));
+
+                sendTelegramMessage(
+                  `🚨 <b>Account Auto-Suspended!</b>\n\n` +
+                  `👤 <b>Name:</b> ${escapeTelegramHtml(targetUser?.full_name || 'N/A')}\n` +
+                  `📧 <b>Email:</b> ${escapeTelegramHtml(targetUser?.email || 'N/A')}\n` +
+                  `🆔 <b>User ID:</b> <code>${escapeTelegramHtml(submission.user_id)}</code>\n` +
+                  `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(targetUser?.last_ip || 'Unknown')}</code>\n` +
+                  `📊 <b>Success Rate:</b> ${successRate.toFixed(1)}% (${approvedCount} Approved / ${rejectedCount} Rejected)\n` +
+                  `⚠️ <b>Reason:</b> Auto-suspended (Success rate dropped below ${latestAutoBan.min_success_rate}%)\n` +
+                  `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+                );
+
+                showToast(
+                  `User auto-banned (Success rate ${successRate.toFixed(1)}% is below ${latestAutoBan.min_success_rate}%).`,
+                  'error'
+                );
+              } else {
+                console.error("Auto-ban failed:", banError);
+              }
             }
           }
         }
@@ -1094,6 +1347,11 @@ export default function Admin() {
   };
 
   const handleToggleBlock = async (usr: any) => {
+    if (isAdminRecord(usr)) {
+      showToast('এডমিন একাউন্ট কখনো সাসপেন্ড করা যাবে না।', 'error');
+      return;
+    }
+
     const newStatus = !usr.is_blocked;
     const isUnblocking = usr.is_blocked && !newStatus;
 
@@ -1158,6 +1416,10 @@ export default function Admin() {
     // Calculate stats
     const totalSubmissions = userSubmissions.length;
     const approvedSubmissions = userSubmissions.filter(s => s.status === 'Approved').length;
+    const rejectedSubmissions = userSubmissions.filter(s => s.status === 'Rejected').length;
+    const reviewedCount = approvedSubmissions + rejectedSubmissions;
+    const successRate =
+      reviewedCount > 0 ? Number(((approvedSubmissions / reviewedCount) * 100).toFixed(1)) : null;
     const totalWithdrawals = userWithdrawals.length;
     const approvedWithdrawals = userWithdrawals.filter(w => w.status === 'Approved').length;
     const totalWithdrawnAmount = userWithdrawals
@@ -1168,6 +1430,8 @@ export default function Admin() {
       ...usr,
       totalSubmissions,
       approvedSubmissions,
+      rejectedSubmissions,
+      successRate,
       totalWithdrawals,
       approvedWithdrawals,
       totalWithdrawnAmount,
@@ -1262,10 +1526,12 @@ export default function Admin() {
     return processedUsers.slice(startIndex, startIndex + userPageSize);
   }, [processedUsers, currentPage, userPageSize, isAllPages]);
 
+  if (!isAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
   if (loading) {
-
-
-  return (
+    return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400">
         <Loader2 className="w-12 h-12 animate-spin text-indigo-500 mb-4" />
         <p className="font-medium animate-pulse">Loading Admin Data...</p>
@@ -1298,31 +1564,173 @@ export default function Admin() {
       return true;
     });
 
-  const handleCopyEmails = () => {
-    const emailsToCopy = filteredSubmissions.map(sub => {
-      let emailStr = '';
-      try {
-        const parsed = typeof sub.credentials_json === 'string' ? JSON.parse(sub.credentials_json) : sub.credentials_json;
-        if (parsed.email) emailStr = parsed.email;
-        else if (parsed.emailPhone) emailStr = parsed.emailPhone;
-        else if (parsed.identifier) emailStr = parsed.identifier;
-      } catch (e) {
-        // Ignored
-      }
-      return emailStr;
-    }).filter(e => e).join('\n');
-    
-    if (emailsToCopy) {
-      navigator.clipboard.writeText(emailsToCopy);
-      setCopiedEmails(true);
-      setTimeout(() => setCopiedEmails(false), 2000);
-    } else {
-      showToast('No emails found to copy', 'error');
+  const copyTextSafely = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
     }
+  };
+
+  const parseSubmissionFields = (sub: any) => {
+    let parsed: any = {};
+    try {
+      parsed = typeof sub.credentials_json === 'string'
+        ? JSON.parse(sub.credentials_json)
+        : (sub.credentials_json || {});
+    } catch {
+      parsed = {};
+    }
+    const type = String(sub.type || '').toLowerCase();
+
+    if (type === 'gmail') {
+      const address = String(parsed.email || parsed.emailPhone || parsed.identifier || '').trim();
+      const password = String(parsed.password || '').trim();
+      return { type, primary: address, secondary: password, extra: '' };
+    }
+
+    if (type === 'facebook') {
+      const userId = String(parsed.fbUid || parsed.identifier || parsed.emailPhone || '').trim();
+      const password = String(parsed.password || parsed.fbPassword || '').trim();
+      const cookies = String(parsed.cookies || parsed.twoFAKey || parsed.fb2FA || '').trim();
+      return { type, primary: userId, secondary: password, extra: cookies };
+    }
+
+    if (type === 'instagram') {
+      const username = String(parsed.identifier || parsed.igUid || parsed.username || '').trim();
+      const password = String(parsed.password || parsed.igPassword || '').trim();
+      const twoFA = String(parsed.twoFAKey || parsed.ig2FA || '').trim();
+      return { type, primary: username, secondary: password, extra: twoFA };
+    }
+
+    const title = String(parsed.job_title || '').trim();
+    const proof = String(parsed.proof || '').trim();
+    return { type, primary: proof || title, secondary: proof && title ? title : '', extra: '' };
+  };
+
+  const handleCopyEmails = async () => {
+    const linesToCopy = filteredSubmissions.map(sub => {
+      const { type, primary, secondary, extra } = parseSubmissionFields(sub);
+      if (type === 'gmail') return [primary, secondary].filter(Boolean).join(' | ');
+      if (type === 'facebook' || type === 'instagram') return [primary, secondary, extra].filter(Boolean).join(' | ');
+      return [secondary, primary].filter(Boolean).join(' | ');
+    }).filter(Boolean).join('\n');
+
+    if (!linesToCopy) {
+      showToast('কপি করার মতো কোনো তথ্য পাওয়া যায়নি', 'error');
+      return;
+    }
+
+    await copyTextSafely(linesToCopy);
+    setCopiedEmails(true);
+    setTimeout(() => setCopiedEmails(false), 2000);
+  };
+
+  const handleCopyAddressesOnly = async () => {
+    const addresses = filteredSubmissions
+      .map(sub => parseSubmissionFields(sub).primary)
+      .filter(Boolean)
+      .join('\n');
+
+    if (!addresses) {
+      showToast('কপি করার মতো কোনো এড্রেস পাওয়া যায়নি', 'error');
+      return;
+    }
+
+    await copyTextSafely(addresses);
+    setCopiedAddressesOnly(true);
+    setTimeout(() => setCopiedAddressesOnly(false), 2000);
+  };
+
+  const buildSheetPayload = (includeHeaders = sheetIncludeHeaders) => {
+    const parsedRows = filteredSubmissions
+      .map(sub => parseSubmissionFields(sub))
+      .filter(item => item.primary || item.secondary || item.extra);
+
+    const uniqueTypes = Array.from(new Set(parsedRows.map(r => r.type)));
+    const onlyType = uniqueTypes.length === 1 ? uniqueTypes[0] : 'mixed';
+
+    let headers: string[] = [];
+    let rows: string[][] = [];
+
+    if (onlyType === 'gmail') {
+      headers = ['Gmail Address', 'Password'];
+      rows = parsedRows.map(r => [r.primary, r.secondary]);
+    } else if (onlyType === 'facebook') {
+      headers = ['User ID (UID)', 'Password', 'Cookies'];
+      rows = parsedRows.map(r => [r.primary, r.secondary, r.extra]);
+    } else if (onlyType === 'instagram') {
+      headers = ['Username', 'Password', '2FA Key'];
+      rows = parsedRows.map(r => [r.primary, r.secondary, r.extra]);
+    } else {
+      headers = ['Platform', 'Address / ID / Username', 'Password / Info', 'Cookies / 2FA'];
+      rows = parsedRows.map(r => [r.type.toUpperCase(), r.primary, r.secondary, r.extra]);
+    }
+
+    const sanitizeCell = (val: string) => val.replace(/[\r\n\t]+/g, ' ').trim();
+    const escapeCsv = (val: string) => {
+      const cleaned = val.replace(/\r?\n/g, ' ');
+      return `"${cleaned.replace(/"/g, '""')}"`;
+    };
+
+    const tableRows = includeHeaders ? [headers, ...rows] : rows;
+    const tsv = tableRows.map(row => row.map(sanitizeCell).join('\t')).join('\n');
+    const csv = '\uFEFF' + [headers, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n');
+
+    return { headers, rows, tsv, csv, onlyType };
+  };
+
+  const handleMakeSheet = () => {
+    const sheet = buildSheetPayload();
+    if (sheet.rows.length === 0) {
+      showToast('সিড তৈরি করার মতো কোনো সাবমিশন পাওয়া যায়নি', 'error');
+      return;
+    }
+    setShowSheetModal(true);
+  };
+
+  const handleCopySheet = async () => {
+    const sheet = buildSheetPayload();
+    if (sheet.rows.length === 0) {
+      showToast('কপি করার মতো কোনো সিড ডাটা নেই', 'error');
+      return;
+    }
+    await copyTextSafely(sheet.tsv);
+    setCopiedSheet(true);
+    showToast('সিড কপি হয়েছে! Google Sheet-এ Paste করুন', 'success');
+    setTimeout(() => setCopiedSheet(false), 2500);
+  };
+
+  const handleDownloadCsv = () => {
+    const sheet = buildSheetPayload(true);
+    if (sheet.rows.length === 0) {
+      showToast('ডাউনলোড করার মতো কোনো ডাটা নেই', 'error');
+      return;
+    }
+    const blob = new Blob([sheet.csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.setAttribute('download', `${sheet.onlyType}-sheet-${dateTag}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('CSV ফাইল ডাউনলোড হয়েছে!', 'success');
   };
 
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
   const pendingDepositsCount = deposits.filter(d => d.status === 'Pending').length;
+  const pendingVerificationFeesCount = verificationFeeRequests.filter(v => v.status === 'Pending').length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
@@ -1338,9 +1746,18 @@ export default function Admin() {
               />
               <h1 className="text-xl font-bold text-white tracking-tight">Admin Dashboard</h1>
             </div>
-            <Link to="/dashboard" className="text-xs sm:text-sm text-indigo-400 hover:text-indigo-300 font-medium transition">
-              &larr; Back to User Panel
-            </Link>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <PanelModeSwitch variant="admin-header" />
+              <button
+                type="button"
+                onClick={() => logout()}
+                title="Logout"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs font-bold transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            </div>
           </div>
         </div>
         
@@ -1360,6 +1777,10 @@ export default function Admin() {
           <button onClick={() => setActiveTab('deposits')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'deposits' ? 'border-cyan-500 text-cyan-400 bg-cyan-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Wallet className="w-4 h-4" /> Deposits
             {pendingDepositsCount > 0 && <span className="bg-cyan-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingDepositsCount}</span>}
+          </button>
+          <button onClick={() => setActiveTab('verification_fee')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'verification_fee' ? 'border-violet-500 text-violet-400 bg-violet-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <ShieldCheck className="w-4 h-4" /> Add Fee (এড ফি)
+            {pendingVerificationFeesCount > 0 && <span className="bg-violet-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingVerificationFeesCount}</span>}
           </button>
           <button onClick={() => setActiveTab('users')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'users' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Shield className="w-4 h-4" /> User Management
@@ -1541,6 +1962,145 @@ export default function Admin() {
                   />
                 </div>
 
+                {/* Auto-Suspend & Success Rate Control Panel */}
+                <div className="md:col-span-2 bg-slate-950/60 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <ShieldAlert className="w-5 h-5 text-rose-400" />
+                        <h3 className="text-base sm:text-lg font-extrabold text-white">
+                          অটো সাসপেন্ড ও সাকসেস রেট কন্ট্রোল (Auto-Ban Control)
+                        </h3>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                            autoBanConfig.enabled
+                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                              : 'bg-slate-800 text-slate-400 border-slate-700'
+                          }`}
+                        >
+                          {autoBanConfig.enabled
+                            ? `চালু (< ${autoBanConfig.min_success_rate}%)`
+                            : 'বন্ধ (Auto-Ban OFF)'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1">
+                        সাকসেস রেট কত %-এর নিচে গেলে একাউন্ট অটো সাসপেন্ড হবে এবং অটো-ব্যান চালু বা বন্ধ রাখবেন কি না তা এখান থেকে নিয়ন্ত্রণ করুন।
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSaveAutoBanConfig(autoBanConfig)}
+                      disabled={savingAutoBanConfig}
+                      className="bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 px-5 rounded-xl shadow-lg shadow-rose-600/20 transition flex items-center justify-center gap-2 text-xs sm:text-sm active:scale-95 disabled:opacity-50 shrink-0"
+                    >
+                      {savingAutoBanConfig ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      {savingAutoBanConfig ? 'Saving...' : 'Save Auto-Ban'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* ON / OFF Toggle */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-black text-white">অটো সাসপেন্ড (Auto-Ban)</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          বন্ধ করলে সাকসেস রেট কমলেও অটো ব্যান হবে না।
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          className="sr-only peer"
+                          checked={autoBanConfig.enabled}
+                          onChange={(e) =>
+                            setAutoBanConfig({ ...autoBanConfig, enabled: e.target.checked })
+                          }
+                        />
+                        <div className="w-12 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500" />
+                      </label>
+                    </div>
+
+                    {/* Min Success Rate Threshold */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+                      <label className="block text-xs font-bold text-slate-300">
+                        ব্যান হওয়ার রেট (%) — এর কম হলে ব্যান
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={99}
+                        step="0.01"
+                        value={autoBanConfig.min_success_rate}
+                        onChange={(e) =>
+                          setAutoBanConfig({
+                            ...autoBanConfig,
+                            min_success_rate: Math.min(99, Math.max(1, Number(e.target.value) || 1)),
+                          })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 focus:border-rose-500 rounded-lg px-3 py-2 text-sm font-black text-rose-300 outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {[20, 25, 33.33, 40, 50].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setAutoBanConfig({ ...autoBanConfig, min_success_rate: preset })
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black border transition ${
+                              autoBanConfig.min_success_rate === preset
+                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            {preset}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Min Reviewed Count */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+                      <label className="block text-xs font-bold text-slate-300">
+                        ন্যূনতম রিভিউ কাজ (কত কাজের পর চেক হবে)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        step={1}
+                        value={autoBanConfig.min_reviewed_count}
+                        onChange={(e) =>
+                          setAutoBanConfig({
+                            ...autoBanConfig,
+                            min_reviewed_count: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                          })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 focus:border-rose-500 rounded-lg px-3 py-2 text-sm font-black text-amber-300 outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {[1, 3, 5, 10, 20].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setAutoBanConfig({ ...autoBanConfig, min_reviewed_count: preset })
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black border transition ${
+                              autoBanConfig.min_reviewed_count === preset
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            {preset} টি
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
               </div>
 
               <div className="flex justify-between items-center pt-6 border-t border-slate-800">
@@ -1575,47 +2135,71 @@ export default function Admin() {
               <button onClick={() => setSubmissionsTab('Rejected')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${submissionsTab === 'Rejected' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>Rejected</button>
             </div>
             
-            <div className="flex flex-col md:flex-row gap-4 bg-slate-900/50 p-4 rounded-2xl border border-slate-800/50 mb-6">
-              <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Search by User Email or Submitted Data...</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Search className="h-4 w-4 text-slate-500" />
+            <div className="flex flex-col gap-4 bg-slate-900/50 p-4 rounded-2xl border border-slate-800/50 mb-6">
+              <div className="flex flex-col md:flex-row gap-4">
+                <div className="flex-1">
+                  <label className="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Search by User Email or Submitted Data...</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <Search className="h-4 w-4 text-slate-500" />
+                    </div>
+                    <input
+                      type="text"
+                      value={submissionSearchQuery}
+                      onChange={(e) => setSubmissionSearchQuery(e.target.value)}
+                      placeholder="Search by Email or Proof..."
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-200 text-sm focus:outline-none focus:border-indigo-500/50 transition-colors placeholder:text-slate-600"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    value={submissionSearchQuery}
-                    onChange={(e) => setSubmissionSearchQuery(e.target.value)}
-                    placeholder="Search by Email or Proof..."
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-200 text-sm focus:outline-none focus:border-indigo-500/50 transition-colors placeholder:text-slate-600"
-                  />
+                </div>
+                <div className="w-full md:w-auto">
+                  <label className="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Category Filter</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['All', 'Gmail', 'Facebook', 'Instagram', 'Microjob', 'Dailyjob'].map(cat => (
+                      <button
+                        key={cat}
+                        onClick={() => setSubmissionFilterCategory(cat)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                          submissionFilterCategory === cat 
+                            ? 'bg-slate-700/80 text-white border-slate-600 shadow-sm' 
+                            : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-300'
+                        }`}
+                      >
+                        {cat === 'Dailyjob' ? 'Daily Job' : cat}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div className="w-full md:w-64">
-                <label className="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Category Filter</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {['All', 'Gmail', 'Facebook', 'Instagram', 'Microjob', 'Dailyjob'].map(cat => (
-                    <button
-                      key={cat}
-                      onClick={() => setSubmissionFilterCategory(cat)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                        submissionFilterCategory === cat 
-                          ? 'bg-slate-700/80 text-white border-slate-600 shadow-sm' 
-                          : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-300'
-                      }`}
-                    >
-                      {cat === 'Dailyjob' ? 'Daily Job' : cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="w-full md:w-auto flex flex-col justify-end">
+
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800/70">
                 <button
                   onClick={handleCopyEmails}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2 text-sm h-[42px] mt-2 md:mt-0"
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 text-xs sm:text-sm"
                 >
                   <Copy className="w-4 h-4" />
-                  {copiedEmails ? 'Copied! (কপি হয়েছে)' : 'Copy All Emails (এক ক্লিকে সব জিমেইল কপি করুন)'}
+                  {copiedEmails ? 'Copied! (কপি হয়েছে)' : 'Copy All (এক ক্লিকে সব কপি)'}
+                </button>
+                <button
+                  onClick={handleCopyAddressesOnly}
+                  className="bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 font-bold py-2 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 text-xs sm:text-sm"
+                >
+                  <Copy className="w-4 h-4" />
+                  {copiedAddressesOnly ? 'Copied! (এড্রেস কপি হয়েছে)' : 'Copy Address Only (শুধু এড্রেস কপি)'}
+                </button>
+                <button
+                  onClick={handleMakeSheet}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 text-xs sm:text-sm"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  Make Sheet (সিড তৈরি করুন)
+                </button>
+                <button
+                  onClick={handleCopySheet}
+                  className="bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/30 font-bold py-2 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 text-xs sm:text-sm"
+                >
+                  <Copy className="w-4 h-4" />
+                  {copiedSheet ? 'Sheet Copied! (সিড কপি হয়েছে)' : 'Copy Sheet (সিড কপি করুন)'}
                 </button>
               </div>
             </div>
@@ -1798,8 +2382,8 @@ export default function Admin() {
               </div>
             </div>
 
-            {/* Quick Status Bar for bKash & Nagad */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Quick Status Bar for bKash, Nagad & Referral Requirement */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {(['bKash', 'Nagad'] as WithdrawMethodName[]).map((methodName) => {
                 const cfg = withdrawSettings[methodName];
                 const isBkash = methodName === 'bKash';
@@ -1862,6 +2446,69 @@ export default function Admin() {
                   </div>
                 );
               })}
+
+              {/* Quick Referral Requirement Card */}
+              {(() => {
+                const refReq = withdrawSettings.referral_requirement || {
+                  enabled: false,
+                  required_count: 1,
+                  count_mode: 'active' as const,
+                };
+                return (
+                  <div
+                    className={`flex items-center justify-between gap-3 p-4 rounded-2xl border transition ${
+                      refReq.enabled
+                        ? 'bg-cyan-950/20 border-cyan-500/35'
+                        : 'bg-slate-900 border-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-black text-cyan-400">
+                          রেফার শর্ত (Referral)
+                        </span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                            refReq.enabled
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                              : 'bg-slate-800 text-slate-400 border-slate-700'
+                          }`}
+                        >
+                          {refReq.enabled ? 'চালু (ON)' : 'বন্ধ (OFF)'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {refReq.enabled
+                          ? `প্রয়োজন: ${refReq.required_count} টি (${refReq.count_mode === 'active' ? 'সফল' : 'সব'} রেফার)`
+                          : 'রেফার ছাড়াই উইথড্র চালু'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={savingWithdrawSettings}
+                      onClick={async () => {
+                        const updated: WithdrawSettingsConfig = {
+                          ...withdrawSettings,
+                          referral_requirement: {
+                            ...refReq,
+                            enabled: !refReq.enabled,
+                          },
+                        };
+                        setWithdrawSettings(updated);
+                        await handleSaveWithdrawSettings(updated);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black border transition active:scale-95 shrink-0 ${
+                        refReq.enabled
+                          ? 'bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border-rose-500/30'
+                          : 'bg-cyan-500/15 hover:bg-cyan-600 text-cyan-300 hover:text-white border-cyan-500/30'
+                      }`}
+                    >
+                      {refReq.enabled ? 'অফ করুন' : 'চালু করুন'}
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             {showWithdrawControlsInTab && (
@@ -1986,6 +2633,106 @@ export default function Admin() {
         {/* Tab 4: User Management */}
         {activeTab === 'users' && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* Auto-Ban Quick Control Banner in User Management */}
+            <div
+              className={`p-4 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition ${
+                autoBanConfig.enabled
+                  ? 'bg-rose-950/15 border-rose-500/30'
+                  : 'bg-slate-900 border-slate-800'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <ShieldAlert className={`w-5 h-5 shrink-0 mt-0.5 ${autoBanConfig.enabled ? 'text-rose-400' : 'text-slate-500'}`} />
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-black text-white">অটো সাসপেন্ড (Success Rate Auto-Ban)</span>
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                        autoBanConfig.enabled
+                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                      }`}
+                    >
+                      {autoBanConfig.enabled ? 'চালু (ON)' : 'বন্ধ (OFF)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {autoBanConfig.enabled
+                      ? `কমপক্ষে ${autoBanConfig.min_reviewed_count}টি কাজ রিভিউয়ের পর সাকসেস রেট ${autoBanConfig.min_success_rate}%-এর নিচে নামলে একাউন্ট অটো ব্যান হবে।`
+                      : 'অটো-ব্যান বর্তমানে বন্ধ রয়েছে। সাকসেস রেট কমলেও কোনো একাউন্ট অটো সাসপেন্ড হবে না।'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-400">রেট &lt;</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step="0.01"
+                    value={autoBanConfig.min_success_rate}
+                    onChange={(e) =>
+                      setAutoBanConfig({
+                        ...autoBanConfig,
+                        min_success_rate: Math.min(99, Math.max(1, Number(e.target.value) || 1)),
+                      })
+                    }
+                    className="w-16 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-black text-rose-300 outline-none text-center"
+                  />
+                  <span className="text-[11px] font-bold text-slate-400">%</span>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-400">মিনিমাম কাজ:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    step={1}
+                    value={autoBanConfig.min_reviewed_count}
+                    onChange={(e) =>
+                      setAutoBanConfig({
+                        ...autoBanConfig,
+                        min_reviewed_count: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                      })
+                    }
+                    className="w-14 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-black text-amber-300 outline-none text-center"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingAutoBanConfig}
+                  onClick={() => handleSaveAutoBanConfig(autoBanConfig)}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black transition active:scale-95 disabled:opacity-50"
+                >
+                  {savingAutoBanConfig ? 'Saving...' : 'Save'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingAutoBanConfig}
+                  onClick={async () => {
+                    const updated: AutoBanConfig = {
+                      ...autoBanConfig,
+                      enabled: !autoBanConfig.enabled,
+                    };
+                    setAutoBanConfig(updated);
+                    await handleSaveAutoBanConfig(updated);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black border transition active:scale-95 disabled:opacity-50 ${
+                    autoBanConfig.enabled
+                      ? 'bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border-rose-500/30'
+                      : 'bg-emerald-500/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/30'
+                  }`}
+                >
+                  {autoBanConfig.enabled ? 'অফ করুন' : 'চালু করুন'}
+                </button>
+              </div>
+            </div>
+
             {/* Search, Filter, Sort & Controls Bar */}
             <div className="bg-slate-900 p-5 border border-slate-800 rounded-2xl shadow-lg space-y-4">
               <div className="flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center">
@@ -2161,20 +2908,35 @@ export default function Admin() {
                           </span>
                         </td>
                         <td className="p-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold rounded-full border ${
-                              usr.is_blocked
-                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                            }`}
-                          >
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                usr.is_blocked ? 'bg-rose-400' : 'bg-emerald-400'
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold rounded-full border ${
+                                usr.is_blocked
+                                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               }`}
-                            ></span>
-                            {usr.is_blocked ? 'Blocked' : 'Active'}
-                          </span>
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  usr.is_blocked ? 'bg-rose-400' : 'bg-emerald-400'
+                                }`}
+                              ></span>
+                              {usr.is_blocked ? 'Blocked' : 'Active'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserVerified(usr)}
+                              title="Click to toggle account verification status"
+                              className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold rounded-full border transition ${
+                                usr.is_verified
+                                  ? 'bg-violet-500/15 text-violet-300 border-violet-500/30 hover:bg-violet-500/25'
+                                  : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white'
+                              }`}
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              {usr.is_verified ? 'Verified' : 'Unverified'}
+                            </button>
+                          </div>
                         </td>
                         <td className="p-4 text-right">
                           <div className="flex items-center justify-end gap-2.5">
@@ -2199,21 +2961,31 @@ export default function Admin() {
                               <Eye className="w-4 h-4" />
                             </button>
 
-                            {/* Block/Unblock switch toggle */}
-                            <div
-                              className="flex items-center gap-2"
-                              title={usr.is_blocked ? 'Unblock User (৳20 fee deducted)' : 'Block User'}
-                            >
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  className="sr-only peer"
-                                  checked={!usr.is_blocked}
-                                  onChange={() => handleToggleBlock(usr)}
-                                />
-                                <div className="w-9 h-5 bg-rose-500/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-                              </label>
-                            </div>
+                            {/* Block/Unblock switch toggle (Admins are strictly protected) */}
+                            {isAdminRecord(usr) ? (
+                              <span
+                                title="এডমিন একাউন্ট কখনো সাসপেন্ড করা যাবে না"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-black"
+                              >
+                                <ShieldCheck className="w-3 h-3" />
+                                Protected
+                              </span>
+                            ) : (
+                              <div
+                                className="flex items-center gap-2"
+                                title={usr.is_blocked ? 'Unblock User (৳20 fee deducted)' : 'Block User'}
+                              >
+                                <label className="relative inline-flex items-center cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    className="sr-only peer"
+                                    checked={!usr.is_blocked}
+                                    onChange={() => handleToggleBlock(usr)}
+                                  />
+                                  <div className="w-9 h-5 bg-rose-500/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                                </label>
+                              </div>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2328,7 +3100,13 @@ export default function Admin() {
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  let payload: any = { ...newJob, reward_amount: Number(newJob.reward_amount), status: true };
+                  let payload: any = {
+                    title: newJob.title,
+                    description: newJob.description,
+                    reward_amount: Number(newJob.reward_amount),
+                    require_screenshot: newJob.require_screenshot,
+                    status: true,
+                  };
                   let { data, error } = await supabase.from('micro_jobs').insert([payload]).select();
                   
                   if (error && (error.message.includes('require_screenshot') || error.message.includes('status') || error.message.includes('schema cache'))) {
@@ -2340,9 +3118,29 @@ export default function Admin() {
                   }
 
                   if (error) throw error;
-                  if (data) {
+                  if (data && data[0]) {
+                    const metaRes = await saveMicroJobMeta(
+                      data[0].id,
+                      {
+                        instructions: newJob.instructions,
+                        region: newJob.region,
+                        duration: newJob.duration,
+                        max_workers: Number(newJob.max_workers) || DEFAULT_MICRO_JOB_META.max_workers,
+                      },
+                      microJobMetaMap
+                    );
+                    setMicroJobMetaMap(metaRes.map);
                     setMicroJobs([data[0], ...microJobs]);
-                    setNewJob({ title: '', description: '', reward_amount: '', require_screenshot: false });
+                    setNewJob({
+                      title: '',
+                      description: '',
+                      instructions: '',
+                      region: DEFAULT_MICRO_JOB_META.region,
+                      duration: DEFAULT_MICRO_JOB_META.duration,
+                      max_workers: String(DEFAULT_MICRO_JOB_META.max_workers),
+                      reward_amount: '',
+                      require_screenshot: false,
+                    });
                     showToast('Micro Job created successfully!', 'success');
                   }
                 } catch (err: any) {
@@ -2350,17 +3148,40 @@ export default function Admin() {
                 }
               }} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">Title</label>
-                  <input required value={newJob.title} onChange={e => setNewJob({...newJob, title: e.target.value})} type="text" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="Enter job title" />
+                  <label className="block text-xs font-bold text-slate-400 mb-1">Job Title (জবের টাইটেল)</label>
+                  <input required value={newJob.title} onChange={e => setNewJob({...newJob, title: e.target.value})} type="text" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="যেমন: ইউটিউব ভিডিও দেখে ইনকাম" />
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Region (এলাকা)</label>
+                    <input value={newJob.region} onChange={e => setNewJob({...newJob, region: e.target.value})} type="text" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="International" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Duration (সময়সীমা)</label>
+                    <input value={newJob.duration} onChange={e => setNewJob({...newJob, duration: e.target.value})} type="text" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="1 day" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Worker Limit (সর্বোচ্চ ওয়ার্কার)</label>
+                    <input required min={1} value={newJob.max_workers} onChange={e => setNewJob({...newJob, max_workers: e.target.value})} type="number" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="1000" />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">Description (Rules & Requirements)</label>
-                  <textarea required value={newJob.description} onChange={e => setNewJob({...newJob, description: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200 min-h-[100px]" placeholder="Explain the task step by step..." />
+                  <label className="block text-xs font-bold text-slate-400 mb-1">Description (জবের ডেসক্রিপশন)</label>
+                  <textarea required value={newJob.description} onChange={e => setNewJob({...newJob, description: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200 min-h-[90px]" placeholder="কাজ সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন..." />
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 mb-1">Instructions (কাজের নির্দেশনা - প্রতি লাইনে ১টি ধাপ)</label>
+                  <textarea value={newJob.instructions} onChange={e => setNewJob({...newJob, instructions: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200 min-h-[100px]" placeholder={"1. লিংকে গিয়ে ভিডিওটি সম্পূর্ণ দেখুন\n2. লাইক ও সাবস্ক্রাইব করে স্ক্রিনশট নিন\n3. প্রমাণ বক্সে আপনার ইউজারনেম ও স্ক্রিনশট জমা দিন"} />
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold text-slate-400 mb-1">Reward Amount (৳)</label>
                   <input required value={newJob.reward_amount} onChange={e => setNewJob({...newJob, reward_amount: e.target.value})} type="number" step="0.01" className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200" placeholder="0.00" />
                 </div>
+
                 <div className="flex items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
                   <input
                     type="checkbox"
@@ -2373,74 +3194,292 @@ export default function Admin() {
                     Require Screenshot Upload? (ইউজারকে কাজের প্রমাণ হিসেবে স্ক্রিনশট দিতেই হবে)
                   </label>
                 </div>
-                <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition">Create Micro Job</button>
+                <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition cursor-pointer">Create Micro Job</button>
               </form>
             </div>
+
+            {editingMicroJob && (
+              <div className="bg-slate-900 border border-indigo-500/40 rounded-2xl p-6 shadow-xl space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold text-indigo-300 flex items-center gap-2">
+                    <Edit2 className="w-4 h-4" /> Edit Micro Job
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingMicroJob(null)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingMicroJobEdit(true);
+                    try {
+                      let updatePayload: any = {
+                        title: editingMicroJob.title,
+                        description: editingMicroJob.description,
+                        reward_amount: Number(editingMicroJob.reward_amount),
+                        require_screenshot: editingMicroJob.require_screenshot,
+                      };
+                      let { error } = await supabase
+                        .from('micro_jobs')
+                        .update(updatePayload)
+                        .eq('id', editingMicroJob.id);
+
+                      if (error && (error.message.includes('require_screenshot') || error.message.includes('schema cache'))) {
+                        delete updatePayload.require_screenshot;
+                        const retry = await supabase
+                          .from('micro_jobs')
+                          .update(updatePayload)
+                          .eq('id', editingMicroJob.id);
+                        error = retry.error;
+                      }
+
+                      if (error) throw error;
+
+                      const metaRes = await saveMicroJobMeta(
+                        editingMicroJob.id,
+                        {
+                          instructions: editingMicroJob.instructions,
+                          region: editingMicroJob.region,
+                          duration: editingMicroJob.duration,
+                          max_workers: Number(editingMicroJob.max_workers) || DEFAULT_MICRO_JOB_META.max_workers,
+                        },
+                        microJobMetaMap
+                      );
+                      setMicroJobMetaMap(metaRes.map);
+
+                      setMicroJobs(
+                        microJobs.map((j) =>
+                          j.id === editingMicroJob.id
+                            ? {
+                                ...j,
+                                title: editingMicroJob.title,
+                                description: editingMicroJob.description,
+                                reward_amount: Number(editingMicroJob.reward_amount),
+                                require_screenshot: editingMicroJob.require_screenshot,
+                              }
+                            : j
+                        )
+                      );
+                      setEditingMicroJob(null);
+                      showToast('Micro Job updated successfully!', 'success');
+                    } catch (err: any) {
+                      showToast('Error updating Micro Job: ' + err.message, 'error');
+                    } finally {
+                      setSavingMicroJobEdit(false);
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Job Title</label>
+                    <input
+                      required
+                      value={editingMicroJob.title}
+                      onChange={(e) => setEditingMicroJob({ ...editingMicroJob, title: e.target.value })}
+                      type="text"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 mb-1">Region</label>
+                      <input
+                        value={editingMicroJob.region}
+                        onChange={(e) => setEditingMicroJob({ ...editingMicroJob, region: e.target.value })}
+                        type="text"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 mb-1">Duration</label>
+                      <input
+                        value={editingMicroJob.duration}
+                        onChange={(e) => setEditingMicroJob({ ...editingMicroJob, duration: e.target.value })}
+                        type="text"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 mb-1">Worker Limit</label>
+                      <input
+                        required
+                        min={1}
+                        value={editingMicroJob.max_workers}
+                        onChange={(e) => setEditingMicroJob({ ...editingMicroJob, max_workers: e.target.value })}
+                        type="number"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Description</label>
+                    <textarea
+                      required
+                      value={editingMicroJob.description}
+                      onChange={(e) => setEditingMicroJob({ ...editingMicroJob, description: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200 min-h-[90px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Instructions (কাজের নির্দেশনা)</label>
+                    <textarea
+                      value={editingMicroJob.instructions}
+                      onChange={(e) => setEditingMicroJob({ ...editingMicroJob, instructions: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200 min-h-[100px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 mb-1">Reward Amount (৳)</label>
+                    <input
+                      required
+                      value={editingMicroJob.reward_amount}
+                      onChange={(e) => setEditingMicroJob({ ...editingMicroJob, reward_amount: e.target.value })}
+                      type="number"
+                      step="0.01"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-slate-200"
+                    />
+                  </div>
+                  <div className="flex items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                    <input
+                      type="checkbox"
+                      id="edit_require_screenshot_micro"
+                      checked={editingMicroJob.require_screenshot}
+                      onChange={(e) => setEditingMicroJob({ ...editingMicroJob, require_screenshot: e.target.checked })}
+                      className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
+                    />
+                    <label htmlFor="edit_require_screenshot_micro" className="text-xs font-bold text-slate-300 cursor-pointer flex-1">
+                      Require Screenshot Upload?
+                    </label>
+                  </div>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditingMicroJob(null)}
+                      className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-3 px-4 rounded-xl transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingMicroJobEdit}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {savingMicroJobEdit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      <span>Save Changes</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
 
             <div className="space-y-4">
               <h3 className="text-lg font-bold text-white mt-8 mb-4">Existing Micro Jobs</h3>
               {microJobs.length === 0 ? (
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-500">No active micro jobs found.</div>
               ) : (
-                microJobs.map((job) => (
-                  <div key={job.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-slate-200">{job.title}</h4>
-                        {job.require_screenshot ? (
-                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">📸 Screenshot Required</span>
-                        ) : (
-                          <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-slate-800 text-slate-400">📝 Text Proof</span>
+                microJobs.map((job) => {
+                  const { cleanDescription, meta: jobMeta } = resolveJobDetails(job, microJobMetaMap);
+                  return (
+                    <div key={job.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-bold text-slate-200">{job.title}</h4>
+                          {job.require_screenshot ? (
+                            <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">📸 Screenshot Required</span>
+                          ) : (
+                            <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-slate-800 text-slate-400">📝 Text Proof</span>
+                          )}
+                          {jobMeta.poster_id && (
+                            <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                              User Post{jobMeta.poster_name ? `: ${jobMeta.poster_name}` : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 mt-1.5">
+                          <span className="inline-flex items-center gap-1"><Globe className="w-3.5 h-3.5 text-emerald-400" /> {jobMeta.region}</span>
+                          <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-emerald-400" /> {jobMeta.duration}</span>
+                          <span className="tabular-nums">Limit: {jobMeta.max_workers} workers</span>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1.5 line-clamp-2">{cleanDescription}</p>
+                        {jobMeta.instructions && (
+                          <p className="text-xs text-emerald-400/90 mt-1 line-clamp-1 flex items-center gap-1">
+                            <ListChecks className="w-3.5 h-3.5 shrink-0" />
+                            <span>{jobMeta.instructions}</span>
+                          </p>
                         )}
+                        <div className="flex items-center gap-3 mt-3">
+                          <span className="text-sm font-black text-emerald-400 tabular-nums">৳{job.reward_amount}</span>
+                          <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${job.status !== false ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'}`}>{job.status !== false ? 'Active' : 'Inactive'}</span>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
-                      <div className="flex items-center gap-3 mt-3">
-                        <span className="text-sm font-black text-emerald-400">৳{job.reward_amount}</span>
-                        <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${job.status ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'}`}>{job.status ? 'Active' : 'Inactive'}</span>
-                      </div>
-                    </div>
-                    <div className="flex sm:flex-col gap-2 shrink-0">
-                      <button 
-                        onClick={async () => {
-                          try {
-                            const currentStatus = job.status !== false;
-                            const nextStatus = !currentStatus;
-                            const { error } = await supabase.from('micro_jobs').update({ status: nextStatus }).eq('id', job.id);
-                            if (error) {
+                      <div className="flex sm:flex-col gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMicroJob({
+                              id: job.id,
+                              title: job.title || '',
+                              description: cleanDescription || '',
+                              instructions: jobMeta.instructions || '',
+                              region: jobMeta.region || DEFAULT_MICRO_JOB_META.region,
+                              duration: jobMeta.duration || DEFAULT_MICRO_JOB_META.duration,
+                              max_workers: String(jobMeta.max_workers || DEFAULT_MICRO_JOB_META.max_workers),
+                              reward_amount: String(job.reward_amount ?? ''),
+                              require_screenshot: Boolean(job.require_screenshot),
+                            });
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="flex-1 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 px-4 py-2 text-xs font-bold rounded-lg transition cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button 
+                          onClick={async () => {
+                            try {
+                              const currentStatus = job.status !== false;
+                              const nextStatus = !currentStatus;
+                              const { error } = await supabase.from('micro_jobs').update({ status: nextStatus }).eq('id', job.id);
+                              if (error) {
+                                setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
+                                showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}! (Please run SUPABASE_DAILY_JOBS.sql in Supabase SQL Editor)`, 'success');
+                                return;
+                              }
                               setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
-                              showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}! (Please run SUPABASE_DAILY_JOBS.sql in Supabase SQL Editor)`, 'success');
-                              return;
+                              showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}!`, 'success');
+                            } catch (err: any) {
+                              showToast('Error toggling status: ' + err.message, 'error');
                             }
-                            setMicroJobs(microJobs.map(j => j.id === job.id ? { ...j, status: nextStatus } : j));
-                            showToast(`Micro Job is now ${nextStatus ? 'Active' : 'Inactive'}!`, 'success');
-                          } catch (err: any) {
-                            showToast('Error toggling status: ' + err.message, 'error');
-                          }
-                        }}
-                        className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 text-xs font-bold rounded-lg transition"
-                      >Toggle Status</button>
-                      <button 
-                        onClick={async () => {
-                          if(!confirm('Delete this job? All associated user submissions will also be deleted.')) return;
-                          try {
-                            // Delete related submissions first to satisfy foreign key constraints
-                            await supabase.from('micro_job_submissions').delete().eq('job_id', job.id);
-                            
-                            // Now delete the job itself
-                            const { error } = await supabase.from('micro_jobs').delete().eq('id', job.id);
-                            if (error) throw error;
-                            
-                            setMicroJobs(microJobs.filter(j => j.id !== job.id));
-                            showToast('Micro Job deleted successfully!', 'success');
-                          } catch (err: any) {
-                            showToast('Error deleting Micro Job: ' + err.message, 'error');
-                          }
-                        }}
-                        className="flex-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 px-4 py-2 text-xs font-bold rounded-lg transition"
-                      >Delete</button>
+                          }}
+                          className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2 text-xs font-bold rounded-lg transition cursor-pointer"
+                        >Toggle Status</button>
+                        <button 
+                          onClick={async () => {
+                            if(!confirm('Delete this job? All associated user submissions will also be deleted.')) return;
+                            try {
+                              await supabase.from('micro_job_submissions').delete().eq('job_id', job.id);
+                              const { error } = await supabase.from('micro_jobs').delete().eq('id', job.id);
+                              if (error) throw error;
+                              
+                              const nextMap = await deleteMicroJobMeta(job.id, microJobMetaMap);
+                              setMicroJobMetaMap(nextMap);
+                              setMicroJobs(microJobs.filter(j => j.id !== job.id));
+                              if (editingMicroJob?.id === job.id) setEditingMicroJob(null);
+                              showToast('Micro Job deleted successfully!', 'success');
+                            } catch (err: any) {
+                              showToast('Error deleting Micro Job: ' + err.message, 'error');
+                            }
+                          }}
+                          className="flex-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 px-4 py-2 text-xs font-bold rounded-lg transition cursor-pointer"
+                        >Delete</button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -2600,18 +3639,25 @@ export default function Admin() {
               {dailyJobs.length === 0 ? (
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-500">No active daily jobs found.</div>
               ) : (
-                dailyJobs.map((job) => (
+                dailyJobs.map((job) => {
+                  const { cleanDescription, meta: dailyMeta } = resolveJobDetails(job);
+                  return (
                   <div key={job.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h4 className="font-bold text-slate-200">{job.title}</h4>
                         {job.require_screenshot ? (
                           <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">📸 Screenshot Required</span>
                         ) : (
                           <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-slate-800 text-slate-400">📝 Text Proof</span>
                         )}
+                        {dailyMeta.poster_id && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                            User Post{dailyMeta.poster_name ? `: ${dailyMeta.poster_name}` : ''} · {dailyMeta.max_workers} Slots
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
+                      <p className="text-xs text-slate-400 mt-1 line-clamp-2">{cleanDescription}</p>
                       <div className="flex items-center gap-3 mt-3">
                         <span className="text-sm font-black text-emerald-400">৳{job.reward_amount}</span>
                         <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${job.status ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'}`}>{job.status ? 'Active' : 'Inactive'}</span>
@@ -2654,7 +3700,8 @@ export default function Admin() {
                       >Delete Job</button>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -2859,6 +3906,20 @@ export default function Admin() {
           />
         )}
 
+        {/* Tab: Verification Fee (Add Fee) */}
+        {activeTab === 'verification_fee' && (
+          <VerificationFeeAdminPanel
+            config={verificationFeeConfig}
+            onChangeConfig={setVerificationFeeConfig}
+            onSaveConfig={handleSaveVerificationFeeConfig}
+            savingConfig={savingVerificationFeeConfig}
+            requests={verificationFeeRequests}
+            onApproveRequest={handleApproveVerificationFee}
+            onRejectRequest={handleRejectVerificationFee}
+            actioningId={actioningId}
+          />
+        )}
+
       </div>
 
       {/* Edit Wallet Balance Modal */}
@@ -3008,9 +4069,27 @@ export default function Admin() {
                 </div>
               </div>
 
-              <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
-                <span className="text-xs font-bold text-slate-400">Total Approved Payout</span>
-                <span className="text-sm font-black text-indigo-400">৳{viewingUserDetails.totalWithdrawnAmount}</span>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
+                  <span className="text-xs font-bold text-slate-400">Success Rate</span>
+                  <span
+                    className={`text-sm font-black ${
+                      viewingUserDetails.successRate === null
+                        ? 'text-slate-400'
+                        : viewingUserDetails.successRate >= autoBanConfig.min_success_rate
+                        ? 'text-emerald-400'
+                        : 'text-rose-400'
+                    }`}
+                  >
+                    {viewingUserDetails.successRate !== null
+                      ? `${viewingUserDetails.successRate}%`
+                      : 'N/A'}
+                  </span>
+                </div>
+                <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
+                  <span className="text-xs font-bold text-slate-400">Total Paid</span>
+                  <span className="text-sm font-black text-indigo-400">৳{viewingUserDetails.totalWithdrawnAmount}</span>
+                </div>
               </div>
             </div>
 
@@ -3025,6 +4104,112 @@ export default function Admin() {
           </div>
         </div>
       )}
+
+      {/* Generated Sheet Modal (Make Sheet / Copy Sheet / Google Sheets) */}
+      {showSheetModal && (() => {
+        const sheet = buildSheetPayload();
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 max-w-3xl w-full shadow-2xl space-y-4 relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-emerald-500"></div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-black text-white flex items-center gap-2">
+                    <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
+                    Generated Sheet ({sheet.rows.length}টি রো)
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    সরাসরি Google Sheets-এ পাঠান অথবা Copy Sheet দিয়ে Paste করুন।
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSheetModal(false)}
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 px-3.5 py-2.5 rounded-xl">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sheetIncludeHeaders}
+                    onChange={(e) => setSheetIncludeHeaders(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-900 text-emerald-500 focus:ring-0"
+                  />
+                  হেডার রো সহ কপি করুন (Include Headers)
+                </label>
+                <span className="text-[11px] font-bold text-emerald-400">
+                  {sheet.headers.join(' | ')}
+                </span>
+              </div>
+
+              <div className="max-h-72 overflow-auto rounded-xl border border-slate-800 bg-slate-950">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-900 sticky top-0 border-b border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2 text-slate-500 font-bold w-10">#</th>
+                      {sheet.headers.map((h, i) => (
+                        <th key={i} className="px-3 py-2 text-emerald-400 font-black whitespace-nowrap">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 font-mono">
+                    {sheet.rows.map((row, rIdx) => (
+                      <tr key={rIdx} className="hover:bg-slate-900/60">
+                        <td className="px-3 py-2 text-slate-500">{rIdx + 1}</td>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className="px-3 py-2 text-slate-200 max-w-[240px] truncate">
+                            {cell || '-'}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCopySheet}
+                  className="flex-1 min-w-[140px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <Copy className="w-4 h-4" />
+                  {copiedSheet ? 'Sheet Copied! (কপি হয়েছে)' : 'Copy Sheet (সিড কপি)'}
+                </button>
+                <a
+                  href="https://sheets.new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    copyTextSafely(sheet.tsv);
+                    setCopiedSheet(true);
+                    showToast('সিড কপি হয়েছে! নতুন Google Sheet খুললে Paste করুন', 'success');
+                  }}
+                  className="flex-1 min-w-[160px] bg-emerald-600 hover:bg-emerald-500 text-white font-black py-2.5 px-4 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Send to Google Sheets
+                </a>
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <Download className="w-4 h-4" />
+                  Download CSV
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Screenshot Lightbox Modal */}
       {selectedImageModal && (

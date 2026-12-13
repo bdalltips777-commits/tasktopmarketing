@@ -170,27 +170,27 @@ export default function Deposit() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 font-sans pb-24 relative text-slate-100">
-      <div className="absolute top-0 left-0 w-full h-72 bg-gradient-to-b from-cyan-950/35 via-slate-950 to-transparent -z-10" />
+    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-24 relative text-slate-900 dark:text-slate-100 transition-colors duration-200">
+      <div className="absolute top-0 left-0 w-full h-72 bg-gradient-to-b from-cyan-100/70 via-slate-50 to-transparent dark:from-cyan-950/35 dark:via-slate-950 dark:to-transparent -z-10" />
 
-      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/85 border-b border-slate-900">
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-white/85 dark:bg-slate-950/85 border-b border-slate-200 dark:border-slate-900">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <Link
               to="/"
-              className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"
+              className="p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition"
             >
-              <ArrowLeft className="w-5 h-5 text-slate-300" />
+              <ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-300" />
             </Link>
-            <h1 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
-              <Wallet className="w-5 h-5 text-cyan-400" />
+            <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
               Deposit (ডিপোজিট)
             </h1>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-2xl text-right">
-            <p className="text-[10px] text-slate-400 font-bold uppercase">ব্যালেন্স</p>
-            <p className="text-sm font-black text-emerald-400">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-2xl text-right shadow-sm">
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">ব্যালেন্স</p>
+            <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">
               ৳{Number(profile?.balance || 0).toFixed(2)}
             </p>
           </div>
@@ -199,9 +199,9 @@ export default function Deposit() {
 
       <main className="px-4 sm:px-6 py-6 max-w-5xl mx-auto">
         {loading ? (
-          <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
-            <p className="text-xs font-bold text-slate-400">লোড হচ্ছে...</p>
+          <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 flex flex-col items-center justify-center gap-3 shadow-sm">
+            <Loader2 className="w-8 h-8 animate-spin text-cyan-600 dark:text-cyan-400" />
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">লোড হচ্ছে...</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -209,7 +209,7 @@ export default function Deposit() {
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              className="lg:col-span-7 bg-slate-900/75 border border-slate-800 rounded-3xl p-5 sm:p-7 space-y-5 shadow-2xl"
+              className="lg:col-span-7 bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-7 space-y-5 shadow-lg dark:shadow-2xl"
             >
               {/* Method Switcher */}
               <div className="grid grid-cols-2 gap-3">
@@ -232,24 +232,24 @@ export default function Deposit() {
                           ? isBkash
                             ? 'bg-pink-500/15 border-pink-500/60 shadow-lg shadow-pink-500/10'
                             : 'bg-orange-500/15 border-orange-500/60 shadow-lg shadow-orange-500/10'
-                          : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={`text-sm font-black ${
-                            isBkash ? 'text-pink-400' : 'text-orange-400'
+                            isBkash ? 'text-pink-600 dark:text-pink-400' : 'text-orange-600 dark:text-orange-400'
                           }`}
                         >
                           {method} ({isBkash ? 'বিকাশ' : 'নগদ'})
                         </span>
                         {!cfg.enabled && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400">
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400">
                             বন্ধ
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] font-bold text-slate-400 mt-1">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
                         লিমিট: ৳{cfg.min_amount} - ৳{cfg.max_amount}
                       </p>
                     </button>
@@ -258,26 +258,26 @@ export default function Deposit() {
               </div>
 
               {!anyEnabled || !activeCfg.enabled ? (
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-300 flex items-center gap-2">
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
                   <Lock className="w-4 h-4 shrink-0" />
                   <span>{paymentMethod} ডিপোজিট বর্তমানে বন্ধ রয়েছে।</span>
                 </div>
               ) : (
                 <>
                   {/* Payment Number & Instruction Card */}
-                  <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-slate-300">
+                      <span className="text-xs font-black text-slate-700 dark:text-slate-300">
                         টাকা পাঠানোর {paymentMethod === 'bKash' ? 'বিকাশ' : 'নগদ'} নাম্বার
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-black text-cyan-300">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 dark:border-cyan-500/30 text-[10px] font-black text-cyan-700 dark:text-cyan-300">
                         {activeCfg.account_type}
                       </span>
                     </div>
 
                     {activeCfg.number ? (
-                      <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
-                        <span className="text-base sm:text-lg font-mono font-black text-white tracking-wider">
+                      <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+                        <span className="text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white tracking-wider">
                           {activeCfg.number}
                         </span>
                         <button
@@ -297,13 +297,13 @@ export default function Deposit() {
                         </button>
                       </div>
                     ) : (
-                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-300 flex items-center gap-2">
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/30 text-xs font-bold text-amber-700 dark:text-amber-300 flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>এখনও {paymentMethod} নাম্বার সেট করা হয়নি।</span>
                       </div>
                     )}
 
-                    <p className="text-xs font-bold text-slate-300 leading-relaxed bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+                    <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 rounded-xl p-3">
                       {activeCfg.instruction}
                     </p>
                   </div>
@@ -311,45 +311,45 @@ export default function Deposit() {
                   {/* Deposit Form */}
                   <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-black text-slate-300 mb-1.5">
+                      <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1.5">
                         সেন্টার নাম্বার (যে নাম্বার থেকে টাকা পাঠিয়েছেন)
                       </label>
                       <div className="relative">
-                        <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Phone className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           required
                           value={senderNumber}
                           onChange={(e) => setSenderNumber(e.target.value)}
                           placeholder="01XXXXXXXXX"
-                          className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-mono font-bold text-white outline-none transition"
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-mono font-bold text-slate-900 dark:text-white outline-none transition"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-black text-slate-300 mb-1.5">
+                      <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1.5">
                         ট্রানজ্যাকশন আইডি (Transaction ID / TrxID)
                       </label>
                       <div className="relative">
-                        <Hash className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Hash className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           required
                           value={transactionId}
                           onChange={(e) => setTransactionId(e.target.value)}
                           placeholder="যেমন: 8N7A6B5C4D"
-                          className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-mono font-bold text-amber-300 uppercase outline-none transition"
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-mono font-bold text-amber-700 dark:text-amber-300 uppercase outline-none transition"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-black text-slate-300 mb-1.5">
+                      <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1.5">
                         অ্যামাউন্ট (৳{activeCfg.min_amount} - ৳{activeCfg.max_amount})
                       </label>
                       <div className="relative">
-                        <Coins className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Coins className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="number"
                           inputMode="decimal"
@@ -359,19 +359,19 @@ export default function Deposit() {
                           value={amount}
                           onChange={(e) => setAmount(e.target.value)}
                           placeholder="কত টাকা পাঠিয়েছেন লিখুন"
-                          className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-black text-emerald-400 outline-none transition"
+                          className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-2xl pl-10 pr-4 py-3 text-sm font-black text-emerald-600 dark:text-emerald-400 outline-none transition"
                         />
                       </div>
                     </div>
 
                     {error && (
-                      <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-300">
+                      <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-700 dark:text-rose-300">
                         {error}
                       </div>
                     )}
 
                     {successMsg && (
-                      <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-300 flex items-start gap-2">
+                      <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                         <span>{successMsg}</span>
                       </div>
@@ -400,9 +400,9 @@ export default function Deposit() {
             </motion.div>
 
             {/* Right Column: Deposit History */}
-            <div className="lg:col-span-5 bg-slate-900/75 border border-slate-800 rounded-3xl p-6 space-y-4">
-              <h3 className="text-base font-black text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                <History className="w-4 h-4 text-cyan-400" />
+            <div className="lg:col-span-5 bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-lg dark:shadow-xl">
+              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <History className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                 আপনার ডিপোজিট হিস্টরি
               </h3>
 
@@ -415,18 +415,18 @@ export default function Deposit() {
                   {history.map((item) => (
                     <div
                       key={item.id}
-                      className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                      className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-white">
+                          <span className="text-sm font-black text-slate-900 dark:text-white">
                             ৳{Number(item.amount || 0).toFixed(2)}
                           </span>
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                             {item.payment_method}
                           </span>
                         </div>
-                        <p className="text-[11px] font-mono text-slate-400 truncate">
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                           TrxID: {item.transaction_id}
                         </p>
                         <p className="text-[10px] font-bold text-slate-500">
@@ -437,10 +437,10 @@ export default function Deposit() {
                       <span
                         className={`text-[11px] font-black px-2.5 py-1 rounded-xl border shrink-0 ${
                           item.status === 'Approved'
-                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
                             : item.status === 'Rejected'
-                              ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30'
                         }`}
                       >
                         {item.status}

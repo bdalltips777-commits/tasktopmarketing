@@ -3,8 +3,10 @@ import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
   MethodWithdrawConfig,
+  ReferralCountMode,
   DEFAULT_AMOUNTS,
   DEFAULT_FEE_MAP,
+  DEFAULT_REFERRAL_REQUIREMENT,
   getFeeForAmount,
   isAmountAllowedForMethod,
 } from '../lib/withdrawConfig';
@@ -19,6 +21,7 @@ import {
   RotateCcw,
   Sliders,
   Trash2,
+  Users,
 } from 'lucide-react';
 
 interface WithdrawControlPanelProps {
@@ -199,30 +202,30 @@ export default function WithdrawControlPanel({
       key: 'bKash',
       title: 'bKash (বিকাশ) উইথড্র কন্ট্রোল',
       subtitle: 'বিকাশ চালু/বন্ধ, মিনিমাম-ম্যাক্সিমাম লিমিট এবং এমাউন্ট (+/-) নিয়ন্ত্রণ করুন',
-      accentBorder: 'border-pink-500/30',
-      accentText: 'text-pink-400',
-      accentBg: 'bg-pink-500/10',
+      accentBorder: 'border-pink-200 dark:border-pink-500/30',
+      accentText: 'text-pink-600 dark:text-pink-400',
+      accentBg: 'bg-pink-50 dark:bg-pink-500/10',
     },
     {
       key: 'Nagad',
       title: 'Nagad (নগদ) উইথড্র কন্ট্রোল',
       subtitle: 'নগদ চালু/বন্ধ, মিনিমাম-ম্যাক্সিমাম লিমিট এবং এমাউন্ট (+/-) নিয়ন্ত্রণ করুন',
-      accentBorder: 'border-orange-500/30',
-      accentText: 'text-orange-400',
-      accentBg: 'bg-orange-500/10',
+      accentBorder: 'border-orange-200 dark:border-orange-500/30',
+      accentText: 'text-orange-600 dark:text-orange-400',
+      accentBg: 'bg-orange-50 dark:bg-orange-500/10',
     },
   ];
 
   return (
-    <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-6">
+    <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
-          <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-indigo-400" />
+          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <Sliders className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
             Withdraw Methods & Limit Controls (বিকাশ / নগদ নিয়ন্ত্রণ)
           </h3>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             যে মেথডে ব্যালেন্স নেই সেটি বন্ধ রাখুন, লিমিট কম-বেশি করুন এবং নির্দিষ্ট টাকার অপশন মাইনাস (-) বা প্লাস (+) করুন।
           </p>
         </div>
@@ -238,6 +241,169 @@ export default function WithdrawControlPanel({
         </button>
       </div>
 
+      {/* Withdraw Referral Requirement Control */}
+      {(() => {
+        const refReq = config.referral_requirement || DEFAULT_REFERRAL_REQUIREMENT;
+        const updateRefReq = (patch: Partial<typeof refReq>) => {
+          onChange({
+            ...config,
+            referral_requirement: {
+              ...refReq,
+              ...patch,
+            },
+          });
+        };
+
+        return (
+          <div
+            className={`rounded-2xl border p-5 space-y-4 transition ${
+              refReq.enabled
+                ? 'bg-cyan-50/70 dark:bg-cyan-950/15 border-cyan-300 dark:border-cyan-500/35'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Users className="w-5 h-5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    উইথড্র রেফার শর্ত (Withdraw Referral Requirement)
+                  </h4>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      refReq.enabled
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {refReq.enabled
+                      ? `চালু (${refReq.required_count} টি রেফার)`
+                      : 'বন্ধ (রেফার ছাড়াই উইথড্র)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                  চালু থাকলে ইউজাররা মিনিমাম রেফার সংখ্যা পূরণ না করে উইথড্র করতে পারবে না। ইউজারের{' '}
+                  <span className="text-cyan-700 dark:text-cyan-300 font-bold">আগের সকল রেফারও স্বয়ংক্রিয়ভাবে কাউন্ট হবে</span>।
+                </p>
+              </div>
+
+              <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  checked={refReq.enabled}
+                  onChange={(e) => updateRefReq({ enabled: e.target.checked })}
+                />
+                <div className="w-12 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-6 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Required Referrals Count */}
+              <div className="bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-2">
+                  প্রয়োজনীয় রেফার সংখ্যা (Required Referrals)
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateRefReq({
+                        required_count: Math.max(1, Number(refReq.required_count || 1) - 1),
+                      })
+                    }
+                    className="p-2 rounded-lg bg-slate-100 dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-500/20 border border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-500/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300 transition active:scale-95"
+                    title="১ কমান"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={refReq.required_count}
+                    onChange={(e) =>
+                      updateRefReq({
+                        required_count: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                      })
+                    }
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-lg px-3 py-2 text-center text-sm font-black text-cyan-700 dark:text-cyan-300 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateRefReq({
+                        required_count: Math.max(1, Number(refReq.required_count || 0) + 1),
+                      })
+                    }
+                    className="p-2 rounded-lg bg-slate-100 dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-500/20 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-300 transition active:scale-95"
+                    title="১ বাড়ান"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {[1, 2, 3, 5, 10].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => updateRefReq({ required_count: preset })}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition ${
+                        refReq.required_count === preset
+                          ? 'bg-cyan-50 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-300 dark:border-cyan-500/40'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      {preset} টি
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Count Mode Selection */}
+              <div className="bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2">
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  কোন রেফারগুলো গণনা হবে? (আগের সবসহ)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        value: 'active' as ReferralCountMode,
+                        title: 'শুধু সফল (Active) রেফার',
+                        desc: 'যারা অন্তত ১টি কাজ সম্পন্ন করেছে',
+                      },
+                      {
+                        value: 'all' as ReferralCountMode,
+                        title: 'সব রেফার (Active + Pending)',
+                        desc: 'রেফার লিংক দিয়ে জয়েন করা সবাই',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = refReq.count_mode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => updateRefReq({ count_mode: opt.value })}
+                        className={`text-left p-2.5 rounded-xl border transition ${
+                          selected
+                            ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-400 dark:border-cyan-500/50 text-slate-900 dark:text-white'
+                            : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <p className="text-xs font-black">{opt.title}</p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Method Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {methodsMeta.map((meta) => {
@@ -247,20 +413,20 @@ export default function WithdrawControlPanel({
           return (
             <div
               key={meta.key}
-              className={`bg-slate-900 border rounded-2xl p-5 space-y-5 transition ${
-                m.enabled ? meta.accentBorder : 'border-rose-500/40 bg-rose-950/10'
+              className={`bg-white dark:bg-slate-900 border rounded-2xl p-5 space-y-5 transition shadow-sm ${
+                m.enabled ? meta.accentBorder : 'border-rose-300 dark:border-rose-500/40 bg-rose-50/40 dark:bg-rose-950/10'
               }`}
             >
               {/* Top Row: Title & ON/OFF Switch */}
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h4 className={`text-base font-black ${meta.accentText}`}>{meta.title}</h4>
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
                         m.enabled
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                          : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                          : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
                       }`}
                     >
                       {m.enabled ? (
@@ -274,7 +440,7 @@ export default function WithdrawControlPanel({
                       )}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1">{meta.subtitle}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{meta.subtitle}</p>
                 </div>
 
                 <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
@@ -289,8 +455,8 @@ export default function WithdrawControlPanel({
               </div>
 
               {!m.enabled && (
-                <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-3 space-y-2">
-                  <p className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 rounded-xl p-3 space-y-2">
+                  <p className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     {meta.key} বর্তমানে বন্ধ আছে। ইউজাররা {meta.key}-এ উইথড্র রিকোয়েস্ট দিতে পারবে না।
                   </p>
@@ -301,7 +467,7 @@ export default function WithdrawControlPanel({
                     onChange={(e) =>
                       updateMethod(meta.key, (prev) => ({ ...prev, closed_notice: e.target.value }))
                     }
-                    className="w-full bg-slate-950 border border-rose-500/20 focus:border-rose-400 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none"
+                    className="w-full bg-white dark:bg-slate-950 border border-rose-200 dark:border-rose-500/20 focus:border-rose-400 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none"
                   />
                 </div>
               )}
@@ -309,8 +475,8 @@ export default function WithdrawControlPanel({
               {/* Min & Max Limits with - / + Steppers */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Min Limit */}
-                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                  <label className="block text-[11px] font-bold text-slate-400 mb-2">
+                <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-2">
                     সর্বনিম্ন লিমিট (Min Limit ৳)
                   </label>
                   <div className="flex items-center gap-1.5">
@@ -318,7 +484,7 @@ export default function WithdrawControlPanel({
                       type="button"
                       onClick={() => handleStepLimit(meta.key, 'min_amount', -50)}
                       title="লিমিট ৫০ কমান"
-                      className="p-2 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-slate-300 hover:text-rose-300 transition active:scale-95"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-500/20 border border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-500/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300 transition active:scale-95"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
@@ -327,13 +493,13 @@ export default function WithdrawControlPanel({
                       min={1}
                       value={m.min_amount}
                       onChange={(e) => handleDirectLimitChange(meta.key, 'min_amount', e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-lg px-2 py-1.5 text-center text-sm font-black text-white outline-none"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-lg px-2 py-1.5 text-center text-sm font-black text-slate-900 dark:text-white outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleStepLimit(meta.key, 'min_amount', 50)}
                       title="লিমিট ৫০ বাড়ান"
-                      className="p-2 rounded-lg bg-slate-900 hover:bg-emerald-500/20 border border-slate-800 hover:border-emerald-500/40 text-slate-300 hover:text-emerald-300 transition active:scale-95"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-500/20 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-300 transition active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -341,8 +507,8 @@ export default function WithdrawControlPanel({
                 </div>
 
                 {/* Max Limit */}
-                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                  <label className="block text-[11px] font-bold text-slate-400 mb-2">
+                <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-2">
                     সর্বোচ্চ লিমিট (Max Limit ৳)
                   </label>
                   <div className="flex items-center gap-1.5">
@@ -350,7 +516,7 @@ export default function WithdrawControlPanel({
                       type="button"
                       onClick={() => handleStepLimit(meta.key, 'max_amount', -100)}
                       title="সর্বোচ্চ লিমিট ১০০ কমান"
-                      className="p-2 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-slate-300 hover:text-rose-300 transition active:scale-95"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-500/20 border border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-500/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300 transition active:scale-95"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
@@ -359,13 +525,13 @@ export default function WithdrawControlPanel({
                       min={m.min_amount}
                       value={m.max_amount}
                       onChange={(e) => handleDirectLimitChange(meta.key, 'max_amount', e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-lg px-2 py-1.5 text-center text-sm font-black text-white outline-none"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-lg px-2 py-1.5 text-center text-sm font-black text-slate-900 dark:text-white outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleStepLimit(meta.key, 'max_amount', 100)}
                       title="সর্বোচ্চ লিমিট ১০০ বাড়ান"
-                      className="p-2 rounded-lg bg-slate-900 hover:bg-emerald-500/20 border border-slate-800 hover:border-emerald-500/40 text-slate-300 hover:text-emerald-300 transition active:scale-95"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-500/20 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-300 transition active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -376,19 +542,19 @@ export default function WithdrawControlPanel({
               {/* Amount Tiers Toggle (- / +) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-slate-300">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     উইথড্র এমাউন্ট অপশন (- মাইনাস / + প্লাস করুন)
                   </label>
-                  <span className="text-[11px] font-bold text-indigo-400">
+                  <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
                     {activeCount}/{m.available_amounts.length} টি চালু
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  যেকোনো টাকার <span className="text-rose-400 font-bold">(-)</span> চাপলে অপশনটি সাময়িক বন্ধ থাকবে, <span className="text-emerald-400 font-bold">(+)</span> চাপলে চালু হবে এবং <span className="text-rose-400 font-bold">ডিলিট</span> চাপলে পুরোপুরি মুছে যাবে। পরিবর্তন শেষে Save চাপুন।
+                  যেকোনো টাকার <span className="text-rose-600 dark:text-rose-400 font-bold">(-)</span> চাপলে অপশনটি সাময়িক বন্ধ থাকবে, <span className="text-emerald-600 dark:text-emerald-400 font-bold">(+)</span> চাপলে চালু হবে এবং <span className="text-rose-600 dark:text-rose-400 font-bold">ডিলিট</span> চাপলে পুরোপুরি মুছে যাবে। পরিবর্তন শেষে Save চাপুন।
                 </p>
 
                 {m.available_amounts.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 text-center text-xs text-slate-400">
+                  <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 text-center text-xs text-slate-500 dark:text-slate-400">
                     সবগুলো উইথড্র এমাউন্ট ডিলিট করা হয়েছে। নিচ থেকে নতুন এমাউন্ট যোগ করুন অথবা Reset Default চাপুন।
                   </div>
                 ) : (
@@ -403,10 +569,10 @@ export default function WithdrawControlPanel({
                           key={amt}
                           className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border transition ${
                             isExplicitlyDisabled
-                              ? 'bg-rose-950/20 border-rose-500/30 opacity-75'
+                              ? 'bg-rose-50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-500/30 opacity-75'
                               : isOutOfRange
-                              ? 'bg-amber-950/20 border-amber-500/30 opacity-75'
-                              : 'bg-slate-950 border-slate-800'
+                              ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-500/30 opacity-75'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
                           }`}
                         >
                           <div className="min-w-0">
@@ -414,10 +580,10 @@ export default function WithdrawControlPanel({
                               <span
                                 className={`text-xs font-black ${
                                   isExplicitlyDisabled
-                                    ? 'text-rose-400 line-through'
+                                    ? 'text-rose-600 dark:text-rose-400 line-through'
                                     : isOutOfRange
-                                    ? 'text-amber-300'
-                                    : 'text-white'
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-slate-900 dark:text-white'
                                 }`}
                               >
                                 ৳{amt}
@@ -443,8 +609,8 @@ export default function WithdrawControlPanel({
                               }
                               className={`p-1.5 rounded-lg border transition active:scale-95 ${
                                 isExplicitlyDisabled
-                                  ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-white border-emerald-500/30'
-                                  : 'bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-white border-amber-500/30'
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/20 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white border-emerald-200 dark:border-emerald-500/30'
+                                  : 'bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-500 text-amber-600 dark:text-amber-400 hover:text-white border-amber-200 dark:border-amber-500/30'
                               }`}
                             >
                               {isExplicitlyDisabled ? (
@@ -458,7 +624,7 @@ export default function WithdrawControlPanel({
                               type="button"
                               onClick={() => handleDeleteAmount(meta.key, amt)}
                               title={`৳${amt} ডিলিট করুন`}
-                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/25 transition active:scale-95"
+                              className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-600 text-rose-600 dark:text-rose-400 hover:text-white border border-rose-200 dark:border-rose-500/25 transition active:scale-95"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -471,7 +637,7 @@ export default function WithdrawControlPanel({
               </div>
 
               {/* Add Custom Amount + Reset */}
-              <div className="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
                 <div className="flex items-center gap-1.5 flex-1">
                   <input
                     type="number"
@@ -483,7 +649,7 @@ export default function WithdrawControlPanel({
                         [meta.key]: { ...prev[meta.key], amount: e.target.value },
                       }))
                     }
-                    className="w-full sm:w-32 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    className="w-full sm:w-32 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white outline-none"
                   />
                   <input
                     type="number"
@@ -495,12 +661,12 @@ export default function WithdrawControlPanel({
                         [meta.key]: { ...prev[meta.key], fee: e.target.value },
                       }))
                     }
-                    className="w-20 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => handleAddCustomAmount(meta.key)}
-                    className="bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition shrink-0"
+                    className="bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/30 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" /> যোগ
                   </button>
@@ -510,7 +676,7 @@ export default function WithdrawControlPanel({
                   type="button"
                   onClick={() => handleResetMethod(meta.key)}
                   title="ডিফল্ট সেটিংসে রিসেট করুন"
-                  className="text-[11px] font-bold text-slate-400 hover:text-slate-200 flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-800 transition self-end sm:self-auto"
+                  className="text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition self-end sm:self-auto"
                 >
                   <RotateCcw className="w-3 h-3" /> Reset Default
                 </button>

@@ -68,13 +68,13 @@ export default function DepositAdminPanel({
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h2 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
-            <Wallet className="w-6 h-6 text-cyan-400" />
+          <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+            <Wallet className="w-6 h-6 text-cyan-600 dark:text-cyan-400" />
             ডিপোজিট ম্যানেজমেন্ট (Deposits Control &amp; Requests)
           </h2>
-          <p className="text-xs text-cyan-400 font-bold mt-1">
+          <p className="text-xs text-cyan-700 dark:text-cyan-400 font-bold mt-1">
             বিকাশ ও নগদ নাম্বার সেট করুন এবং ইউজারদের ডিপোজিট রিকোয়েস্ট এপ্রুভ বা রিজেক্ট করুন।
           </p>
         </div>
@@ -86,15 +86,15 @@ export default function DepositAdminPanel({
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black border transition ${
               showNumberConfig
                 ? 'bg-cyan-600 text-white border-cyan-500 shadow-lg shadow-cyan-600/20'
-                : 'bg-slate-900 hover:bg-slate-800 text-cyan-400 border-cyan-500/30'
+                : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-cyan-700 dark:text-cyan-400 border-cyan-300 dark:border-cyan-500/30'
             }`}
           >
             <Sliders className="w-4 h-4" />
             {showNumberConfig ? 'নাম্বার সেটিংস হাইড' : 'বিকাশ / নগদ নাম্বার সেট'}
           </button>
 
-          <div className="bg-amber-400/10 border border-amber-400/20 rounded-xl px-4 py-2">
-            <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+          <div className="bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-400/20 rounded-xl px-4 py-2">
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
               পেন্ডিং:{' '}
               <span className="text-sm font-black text-white bg-amber-500 px-2.5 py-0.5 rounded-lg">
                 {pendingCount}টি
@@ -106,13 +106,13 @@ export default function DepositAdminPanel({
 
       {/* bKash & Nagad Number Configuration */}
       {showNumberConfig && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm dark:shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
-              <h3 className="text-base font-black text-white">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">
                 ডিপোজিট পেমেন্ট নাম্বার ও ইনস্ট্রাকশন সেটিংস
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 ইউজাররা ডিপোজিট পেজে এই নাম্বার ও নিয়মাবলি দেখতে পাবে।
               </p>
             </div>
@@ -141,15 +141,15 @@ export default function DepositAdminPanel({
                   key={method}
                   className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
                     cfg.enabled
-                      ? 'bg-slate-950/60 border-slate-800'
-                      : 'bg-rose-950/15 border-rose-500/30 opacity-85'
+                      ? 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800'
+                      : 'bg-rose-50 dark:bg-rose-950/15 border-rose-200 dark:border-rose-500/30 opacity-85'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span
                         className={`text-sm font-black ${
-                          isBkash ? 'text-pink-400' : 'text-orange-400'
+                          isBkash ? 'text-pink-600 dark:text-pink-400' : 'text-orange-600 dark:text-orange-400'
                         }`}
                       >
                         {method} ({isBkash ? 'বিকাশ' : 'নগদ'})
@@ -157,8 +157,8 @@ export default function DepositAdminPanel({
                       <span
                         className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
                           cfg.enabled
-                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                            : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                            : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
                         }`}
                       >
                         {cfg.enabled ? 'চালু (ON)' : 'বন্ধ (OFF)'}
@@ -180,7 +180,7 @@ export default function DepositAdminPanel({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                         {isBkash ? 'বিকাশ নাম্বার' : 'নগদ নাম্বার'}
                       </label>
                       <input
@@ -190,12 +190,12 @@ export default function DepositAdminPanel({
                           updateMethod(method, { number: e.target.value })
                         }
                         placeholder="01XXXXXXXXX"
-                        className="w-full bg-slate-900 border border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-sm font-mono font-bold text-white outline-none"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-900 dark:text-white outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                         অ্যাকাউন্ট টাইপ
                       </label>
                       <select
@@ -205,7 +205,7 @@ export default function DepositAdminPanel({
                             account_type: e.target.value as 'Personal' | 'Agent' | 'Merchant',
                           })
                         }
-                        className="w-full bg-slate-900 border border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 outline-none"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none"
                       >
                         <option value="Personal">Personal (পার্সোনাল)</option>
                         <option value="Agent">Agent (এজেন্ট)</option>
@@ -214,7 +214,7 @@ export default function DepositAdminPanel({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                         সর্বনিম্ন ডিপোজিট (৳)
                       </label>
                       <input
@@ -226,12 +226,12 @@ export default function DepositAdminPanel({
                             min_amount: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full bg-slate-900 border border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-black text-emerald-400 outline-none"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-black text-emerald-600 dark:text-emerald-400 outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                         সর্বোচ্চ ডিপোজিট (৳)
                       </label>
                       <input
@@ -243,13 +243,13 @@ export default function DepositAdminPanel({
                             max_amount: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full bg-slate-900 border border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-black text-amber-400 outline-none"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs font-black text-amber-600 dark:text-amber-400 outline-none"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                       ইউজারদের জন্য ইনস্ট্রাকশন
                     </label>
                     <textarea
@@ -258,7 +258,7 @@ export default function DepositAdminPanel({
                       onChange={(e) =>
                         updateMethod(method, { instruction: e.target.value })
                       }
-                      className="w-full bg-slate-900 border border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none resize-none"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 outline-none resize-none"
                     />
                   </div>
                 </div>
@@ -282,7 +282,7 @@ export default function DepositAdminPanel({
                   : tab === 'Approved'
                     ? 'bg-emerald-500 text-white'
                     : 'bg-rose-500 text-white'
-                : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-transparent hover:bg-slate-100 dark:hover:bg-slate-700'
             }`}
           >
             {tab} ({deposits.filter((d) => d.status === tab).length})
@@ -292,9 +292,9 @@ export default function DepositAdminPanel({
 
       {/* Deposit Requests List */}
       {filteredDeposits.length === 0 ? (
-        <div className="bg-slate-900/50 border border-slate-800 border-dashed rounded-2xl p-12 text-center">
-          <Wallet className="w-12 h-12 text-slate-700 mx-auto mb-3" />
-          <h3 className="text-base font-bold text-slate-400">
+        <div className="bg-white dark:bg-slate-900/50 border border-slate-300 dark:border-slate-800 border-dashed rounded-2xl p-12 text-center">
+          <Wallet className="w-12 h-12 text-slate-400 dark:text-slate-700 mx-auto mb-3" />
+          <h3 className="text-base font-bold text-slate-600 dark:text-slate-400">
             কোনো {subTab} ডিপোজিট রিকোয়েস্ট নেই
           </h3>
         </div>
@@ -307,62 +307,62 @@ export default function DepositAdminPanel({
             return (
               <div
                 key={dep.id}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm dark:shadow-lg"
               >
                 <div className="space-y-2 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-black border ${
                         isBkash
-                          ? 'bg-pink-500/15 text-pink-300 border-pink-500/30'
-                          : 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                          ? 'bg-pink-50 dark:bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-200 dark:border-pink-500/30'
+                          : 'bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-500/30'
                       }`}
                     >
                       {dep.payment_method}
                     </span>
-                    <span className="text-lg font-black text-emerald-400">
+                    <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
                       ৳{Number(dep.amount || 0).toFixed(2)}
                     </span>
-                    <span className="text-xs font-bold text-slate-300 truncate">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">
                       {dep.user_name || 'User'} ({dep.user_email || ''})
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
-                      <Phone className="w-3.5 h-3.5 text-cyan-400" />
-                      <span className="text-slate-400 font-bold">Sender:</span>
-                      <span className="font-mono font-black text-white">
+                    <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl">
+                      <Phone className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                      <span className="text-slate-500 dark:text-slate-400 font-bold">Sender:</span>
+                      <span className="font-mono font-black text-slate-900 dark:text-white">
                         {dep.sender_number}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleCopy(dep.sender_number, `num_${dep.id}`)}
-                        className="ml-1 text-slate-400 hover:text-white transition"
+                        className="ml-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
                         title="Copy Sender Number"
                       >
                         {copiedId === `num_${dep.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
-                      <Hash className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="text-slate-400 font-bold">TrxID:</span>
-                      <span className="font-mono font-black text-amber-300">
+                    <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl">
+                      <Hash className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span className="text-slate-500 dark:text-slate-400 font-bold">TrxID:</span>
+                      <span className="font-mono font-black text-amber-700 dark:text-amber-300">
                         {dep.transaction_id}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleCopy(dep.transaction_id, `trx_${dep.id}`)}
-                        className="ml-1 text-slate-400 hover:text-white transition"
+                        className="ml-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
                         title="Copy TrxID"
                       >
                         {copiedId === `trx_${dep.id}` ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
@@ -402,7 +402,7 @@ export default function DepositAdminPanel({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onRejectDeposit(dep)}
-                        className="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 font-black text-xs flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
+                        className="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-600/20 hover:bg-rose-600 text-rose-700 dark:text-rose-300 hover:text-white border border-rose-200 dark:border-rose-500/30 font-black text-xs flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
                       >
                         <XCircle className="w-4 h-4" />
                         Reject
@@ -412,8 +412,8 @@ export default function DepositAdminPanel({
                     <span
                       className={`px-3.5 py-1.5 rounded-xl text-xs font-black border ${
                         dep.status === 'Approved'
-                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                          : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                          : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
                       }`}
                     >
                       {dep.status}

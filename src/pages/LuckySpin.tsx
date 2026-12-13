@@ -51,24 +51,24 @@ const TIER_VISUALS: Record<
 > = {
   low: {
     icon: ShieldCheck,
-    activeCard: 'bg-emerald-500/15 border-emerald-500/60 shadow-lg shadow-emerald-500/10',
-    badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+    activeCard: 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 dark:border-emerald-500/60 shadow-lg shadow-emerald-500/10',
+    badge: 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
     button: 'from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-emerald-500/20',
-    ring: 'border-emerald-500/35 shadow-[0_0_45px_rgba(16,185,129,0.16)]',
+    ring: 'border-emerald-500/45 dark:border-emerald-500/35 shadow-[0_0_45px_rgba(16,185,129,0.16)]',
   },
   medium: {
     icon: Zap,
-    activeCard: 'bg-amber-500/15 border-amber-500/60 shadow-lg shadow-amber-500/10',
-    badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+    activeCard: 'bg-amber-50 dark:bg-amber-500/15 border-amber-500 dark:border-amber-500/60 shadow-lg shadow-amber-500/10',
+    badge: 'bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
     button: 'from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-500/20',
-    ring: 'border-amber-500/35 shadow-[0_0_50px_rgba(245,158,11,0.18)]',
+    ring: 'border-amber-500/45 dark:border-amber-500/35 shadow-[0_0_50px_rgba(245,158,11,0.18)]',
   },
   high: {
     icon: Crown,
-    activeCard: 'bg-violet-500/20 border-violet-400/70 shadow-lg shadow-violet-500/15',
-    badge: 'bg-violet-500/20 text-violet-300 border-violet-500/35',
+    activeCard: 'bg-violet-50 dark:bg-violet-500/20 border-violet-500 dark:border-violet-400/70 shadow-lg shadow-violet-500/15',
+    badge: 'bg-violet-50 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-500/35',
     button: 'from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 shadow-violet-500/25',
-    ring: 'border-violet-500/40 shadow-[0_0_55px_rgba(139,92,246,0.22)]',
+    ring: 'border-violet-500/45 dark:border-violet-500/40 shadow-[0_0_55px_rgba(139,92,246,0.22)]',
   },
 };
 
@@ -365,38 +365,38 @@ export default function LuckySpin() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 font-sans pb-24 relative text-slate-100">
-      <div className="absolute top-0 left-0 w-full h-80 bg-gradient-to-b from-amber-950/35 via-slate-950 to-transparent -z-10"></div>
+    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-24 relative text-slate-900 dark:text-slate-100">
+      <div className="absolute top-0 left-0 w-full h-80 bg-gradient-to-b from-amber-500/10 dark:from-amber-950/35 via-slate-50 dark:via-slate-950 to-transparent -z-10"></div>
 
-      <header className="sticky top-0 z-20 backdrop-blur-md bg-slate-950/85 border-b border-slate-900">
+      <header className="sticky top-0 z-20 backdrop-blur-md bg-white/85 dark:bg-slate-950/85 border-b border-slate-200 dark:border-slate-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <Link
               to="/"
-              className="p-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl shadow-sm transition"
+              className="p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition"
             >
-              <ArrowLeft className="w-5 h-5 text-slate-300" />
+              <ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-300" />
             </Link>
             <div>
-              <h1 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
-                <Disc className="w-5 h-5 text-amber-400" />
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Disc className="w-5 h-5 text-amber-500 dark:text-amber-400" />
                 Lucky Spin (লাকি স্পিন)
               </h1>
             </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-2xl text-right">
-            <p className="text-[10px] text-slate-400 font-bold uppercase">ব্যালেন্স</p>
-            <p className="text-sm font-black text-emerald-400">৳{currentBalance.toFixed(2)}</p>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-2xl text-right shadow-sm">
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">ব্যালেন্স</p>
+            <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">৳{currentBalance.toFixed(2)}</p>
           </div>
         </div>
       </header>
 
       <main className="px-4 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto space-y-6">
         {loading ? (
-          <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
-            <p className="text-xs font-bold text-slate-400">লোড হচ্ছে...</p>
+          <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 flex flex-col items-center justify-center gap-3 shadow-sm">
+            <Loader2 className="w-8 h-8 animate-spin text-amber-500 dark:text-amber-400" />
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">লোড হচ্ছে...</p>
           </div>
         ) : (
           <>
@@ -418,7 +418,7 @@ export default function LuckySpin() {
                     className={`relative rounded-2xl p-3 sm:p-4 border text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
                       isSelected
                         ? vis.activeCard
-                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900'
+                        : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 shadow-sm'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5 mb-1.5">
@@ -429,20 +429,20 @@ export default function LuckySpin() {
                         {tierCfg.name}
                       </span>
                       {tierCards > 0 && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-950/90 border border-slate-700 text-[10px] font-black text-emerald-300">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-slate-950/90 border border-emerald-200 dark:border-slate-700 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
                           <CreditCard className="w-2.5 h-2.5" />
                           {tierCards}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs sm:text-base font-black text-white truncate">
+                    <p className="text-xs sm:text-base font-black text-slate-900 dark:text-white truncate">
                       {tierCfg.subtitle}
                     </p>
-                    <p className="text-[11px] sm:text-xs font-bold text-slate-300 mt-0.5">
+                    <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5">
                       কার্ড মূল্য: ৳{tierCfg.spin_price}
                     </p>
                     {!tierCfg.enabled && (
-                      <span className="inline-block mt-1 text-[10px] font-bold text-rose-400">
+                      <span className="inline-block mt-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
                         বন্ধ
                       </span>
                     )}
@@ -456,21 +456,21 @@ export default function LuckySpin() {
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="lg:col-span-7 bg-slate-900/70 border border-slate-800 rounded-[2rem] p-6 sm:p-8 shadow-2xl flex flex-col items-center text-center space-y-5"
+                className="lg:col-span-7 bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-[2rem] p-6 sm:p-8 shadow-xl dark:shadow-2xl flex flex-col items-center text-center space-y-5"
               >
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <div className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-black ${activeVisual.badge}`}>
                     <Coins className="w-3.5 h-3.5" />
                     {activeTier.name} ({activeTier.subtitle}) • ৳{activeTier.spin_price}
                   </div>
-                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-950 border border-slate-800 text-xs font-black text-emerald-300">
+                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-black text-emerald-700 dark:text-emerald-300">
                     <CreditCard className="w-3.5 h-3.5" />
                     স্পিন কার্ড: {activeCardCount} টি
                   </div>
                 </div>
 
                 {!isTierActive && (
-                  <div className="w-full p-4 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-300 text-xs font-bold flex items-center justify-center gap-2">
+                  <div className="w-full p-4 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-2">
                     <Lock className="w-4 h-4" /> এই স্পিন অপশনটি বর্তমানে বন্ধ রয়েছে।
                   </div>
                 )}
@@ -479,7 +479,7 @@ export default function LuckySpin() {
                 <div className="relative w-72 h-72 sm:w-80 sm:h-80 flex items-center justify-center my-2">
                   {/* Top Pointer */}
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 drop-shadow-xl">
-                    <div className="w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[26px] border-t-amber-400" />
+                    <div className="w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[26px] border-t-amber-500 dark:border-t-amber-400" />
                   </div>
 
                   {/* Outer Glow Ring */}
@@ -487,7 +487,7 @@ export default function LuckySpin() {
 
                   {/* Rotating SVG Wheel */}
                   <div
-                    className="w-full h-full rounded-full overflow-hidden shadow-2xl border-4 border-slate-800"
+                    className="w-full h-full rounded-full overflow-hidden shadow-2xl border-4 border-slate-200 dark:border-slate-800"
                     style={{
                       transform: `rotate(${rotation}deg)`,
                       transition: spinning
@@ -542,13 +542,13 @@ export default function LuckySpin() {
                 </div>
 
                 {error && (
-                  <div className="w-full p-3.5 bg-rose-500/10 border border-rose-500/25 rounded-2xl text-xs font-bold text-rose-300">
+                  <div className="w-full p-3.5 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 rounded-2xl text-xs font-bold text-rose-700 dark:text-rose-300">
                     {error}
                   </div>
                 )}
 
                 {buySuccessMsg && (
-                  <div className="w-full p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-xs font-bold text-emerald-300 flex items-center justify-center gap-2">
+                  <div className="w-full p-3.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{buySuccessMsg}</span>
                   </div>
@@ -560,8 +560,8 @@ export default function LuckySpin() {
                     animate={{ opacity: 1, scale: 1 }}
                     className={`w-full p-4 rounded-2xl border space-y-1 ${
                       outcome.win_amount >= outcome.spin_cost
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
                     }`}
                   >
                     <p className="text-base font-black flex items-center justify-center gap-2">
@@ -593,7 +593,7 @@ export default function LuckySpin() {
                   </button>
 
                   {activeCardCount > 0 && (
-                    <p className="text-[11px] font-bold text-emerald-400">
+                    <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                       এই অপশনে আপনার {activeCardCount}টি স্পিন কার্ড আছে।
                     </p>
                   )}
@@ -603,17 +603,17 @@ export default function LuckySpin() {
               {/* Right Column: Spin Card Balance & Recent History */}
               <div className="lg:col-span-5 space-y-6">
                 {/* Spin Card Inventory Summary */}
-                <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <h3 className="text-base font-black text-white flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-emerald-400" />
+                <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-sm">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                      <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       আপনার স্পিন কার্ড
                     </h3>
                     <button
                       type="button"
                       disabled={spinning || !isTierActive}
                       onClick={() => openBuyCardModal(false)}
-                      className="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs font-black flex items-center gap-1 transition disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/30 text-xs font-black flex items-center gap-1 transition disabled:opacity-50"
                     >
                       <Plus className="w-3.5 h-3.5" /> কার্ড কিনুন
                     </button>
@@ -630,17 +630,17 @@ export default function LuckySpin() {
                           onClick={() => handleSelectTier(tKey)}
                           className={`rounded-2xl p-3 border text-center transition ${
                             selectedTier === tKey
-                              ? 'bg-slate-950 border-amber-500/50'
-                              : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
+                              ? 'bg-amber-50 dark:bg-slate-950 border-amber-500/60 dark:border-amber-500/50'
+                              : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                           }`}
                         >
-                          <p className="text-[11px] font-black text-slate-300">
+                          <p className="text-[11px] font-black text-slate-700 dark:text-slate-300">
                             {tCfg.name}
                           </p>
                           <p className="text-[10px] font-bold text-slate-500">
                             {tCfg.subtitle}
                           </p>
-                          <p className="text-base font-black text-emerald-400 mt-1">
+                          <p className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-1">
                             {spinCards[tKey] || 0} টি
                           </p>
                         </button>
@@ -650,9 +650,9 @@ export default function LuckySpin() {
                 </div>
 
                 {/* Recent Spins */}
-                <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-6 space-y-4">
-                  <h3 className="text-base font-black text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                    <History className="w-4 h-4 text-indigo-400" />
+                <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-sm">
+                  <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     আপনার সাম্প্রতিক স্পিন
                   </h3>
                   {spinHistory.length === 0 ? (
@@ -669,17 +669,17 @@ export default function LuckySpin() {
                         return (
                           <div
                             key={log.id}
-                            className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2"
+                            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-black text-slate-200 truncate">
+                              <p className="text-xs font-black text-slate-800 dark:text-slate-200 truncate">
                                 প্রাপ্তি: ৳{log.win_amount}
                               </p>
                               <p className="text-[10px] text-slate-500 font-bold mt-0.5">
                                 {logTierCfg.name} ({logTierCfg.subtitle}) • ৳{log.spin_cost}
                               </p>
                             </div>
-                            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 shrink-0">
+                            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-slate-900 border border-amber-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 shrink-0">
                               {log.segment_label}
                             </span>
                           </div>
@@ -701,7 +701,7 @@ export default function LuckySpin() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => !buying && setShowBuyModal(false)}
           >
             <motion.div
@@ -710,18 +710,18 @@ export default function LuckySpin() {
               exit={{ opacity: 0, scale: 0.94, y: 12 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5"
+              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-                    <ShoppingBag className="w-5 h-5 text-amber-400" />
+                    <ShoppingBag className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div>
-                    <h3 className="text-base font-black text-white">
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
                       {activeTier.name} ({activeTier.subtitle}) স্পিন কার্ড
                     </h3>
-                    <p className="text-xs font-bold text-amber-400">
+                    <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
                       প্রতি স্পিন কার্ড: ৳{activeTier.spin_price}
                     </p>
                   </div>
@@ -731,13 +731,13 @@ export default function LuckySpin() {
                   type="button"
                   disabled={buying}
                   onClick={() => setShowBuyModal(false)}
-                  className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition"
+                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-950 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 text-xs font-bold text-slate-300 leading-relaxed">
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 leading-relaxed">
                 {openedFromZeroCards
                   ? `আপনার কোনো স্পিন কার্ড নেই। আপনি প্রতি কার্ড ৳${activeTier.spin_price} টাকা দিয়ে স্পিন কার্ড কিনে স্পিন করতে পারবেন।`
                   : `আপনি প্রতি কার্ড ৳${activeTier.spin_price} টাকা দিয়ে ${activeTier.name} (${activeTier.subtitle}) স্পিন কার্ড কিনতে পারবেন।`}
@@ -745,7 +745,7 @@ export default function LuckySpin() {
 
               <form onSubmit={handleConfirmBuyCards} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-black text-slate-300 mb-2">
+                  <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-2">
                     স্পিন কার্ডের পরিমাণ লিখুন
                   </label>
                   <input
@@ -759,7 +759,7 @@ export default function LuckySpin() {
                       setModalError('');
                     }}
                     placeholder="যেমন: 1, 3, 5"
-                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-2xl px-4 py-3 text-base font-black text-white outline-none transition"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-amber-500 rounded-2xl px-4 py-3 text-base font-black text-slate-900 dark:text-white outline-none transition"
                   />
 
                   <div className="grid grid-cols-4 gap-2 mt-2.5">
@@ -773,8 +773,8 @@ export default function LuckySpin() {
                         }}
                         className={`py-2 rounded-xl text-xs font-black border transition ${
                           parsedBuyQty === preset
-                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                            : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                            ? 'bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-400 dark:border-amber-500/50'
+                            : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         {preset}টি
@@ -784,18 +784,18 @@ export default function LuckySpin() {
                 </div>
 
                 {/* Live Calculated Total Amount & Balance */}
-                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-slate-400">মোট অ্যামাউন্ট:</span>
-                    <span className="text-base font-black text-amber-400">
+                    <span className="text-slate-500 dark:text-slate-400">মোট অ্যামাউন্ট:</span>
+                    <span className="text-base font-black text-amber-600 dark:text-amber-400">
                       ৳{totalBuyCost.toFixed(2)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs font-bold border-t border-slate-800/80 pt-2">
-                    <span className="text-slate-400">আপনার ব্যালেন্স:</span>
+                  <div className="flex items-center justify-between text-xs font-bold border-t border-slate-200 dark:border-slate-800/80 pt-2">
+                    <span className="text-slate-500 dark:text-slate-400">আপনার ব্যালেন্স:</span>
                     <span
                       className={`font-black ${
-                        canAffordBuy || !validBuyQty ? 'text-emerald-400' : 'text-rose-400'
+                        canAffordBuy || !validBuyQty ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       ৳{currentBalance.toFixed(2)}
@@ -804,7 +804,7 @@ export default function LuckySpin() {
                 </div>
 
                 {validBuyQty && !canAffordBuy && (
-                  <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-300 flex items-center justify-between gap-2.5 flex-wrap">
+                  <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2.5 flex-wrap">
                     <div className="flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>আপনার অ্যাকাউন্টে পর্যাপ্ত ব্যালেন্স নেই।</span>
@@ -819,7 +819,7 @@ export default function LuckySpin() {
                 )}
 
                 {modalError && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-bold text-rose-300">
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs font-bold text-rose-700 dark:text-rose-300">
                     {modalError}
                   </div>
                 )}
@@ -829,7 +829,7 @@ export default function LuckySpin() {
                     type="button"
                     disabled={buying}
                     onClick={() => setShowBuyModal(false)}
-                    className="px-4 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-xs transition"
+                    className="px-4 py-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-black text-xs transition"
                   >
                     বাতিল
                   </button>

@@ -10,12 +10,27 @@ export interface MethodWithdrawConfig {
   closed_notice?: string;
 }
 
+export type ReferralCountMode = 'active' | 'all';
+
+export interface WithdrawReferralRequirement {
+  enabled: boolean;
+  required_count: number;
+  count_mode: ReferralCountMode;
+}
+
 export interface WithdrawSettingsConfig {
   bKash: MethodWithdrawConfig;
   Nagad: MethodWithdrawConfig;
+  referral_requirement: WithdrawReferralRequirement;
 }
 
 export type WithdrawMethodName = 'bKash' | 'Nagad';
+
+export const DEFAULT_REFERRAL_REQUIREMENT: WithdrawReferralRequirement = {
+  enabled: false,
+  required_count: 1,
+  count_mode: 'active',
+};
 
 export const DEFAULT_AMOUNTS: number[] = [50, 100, 200, 300, 500, 1000, 2000];
 
@@ -52,7 +67,21 @@ export function createDefaultMethodConfig(minAmount = 50): MethodWithdrawConfig 
 export const DEFAULT_WITHDRAW_SETTINGS: WithdrawSettingsConfig = {
   bKash: createDefaultMethodConfig(50),
   Nagad: createDefaultMethodConfig(50),
+  referral_requirement: { ...DEFAULT_REFERRAL_REQUIREMENT },
 };
+
+function normalizeReferralRequirement(raw: any): WithdrawReferralRequirement {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_REFERRAL_REQUIREMENT };
+  }
+  const parsedCount = Math.max(0, Math.floor(Number(raw.required_count ?? 1) || 0));
+  const mode: ReferralCountMode = raw.count_mode === 'all' ? 'all' : 'active';
+  return {
+    enabled: Boolean(raw.enabled),
+    required_count: parsedCount,
+    count_mode: mode,
+  };
+}
 
 function normalizeMethodConfig(raw: any, fallbackMin = 50): MethodWithdrawConfig {
   const def = createDefaultMethodConfig(fallbackMin);
@@ -105,11 +134,13 @@ export function normalizeWithdrawSettings(raw: any, fallbackMin = 50): WithdrawS
     return {
       bKash: createDefaultMethodConfig(fallbackMin),
       Nagad: createDefaultMethodConfig(fallbackMin),
+      referral_requirement: { ...DEFAULT_REFERRAL_REQUIREMENT },
     };
   }
   return {
     bKash: normalizeMethodConfig(raw.bKash, fallbackMin),
     Nagad: normalizeMethodConfig(raw.Nagad, fallbackMin),
+    referral_requirement: normalizeReferralRequirement(raw.referral_requirement),
   };
 }
 
@@ -134,6 +165,74 @@ export function getFeeForAmount(amount: number, config?: MethodWithdrawConfig): 
   return DEFAULT_FEE_MAP[amount] || 0;
 }
 
+export async function fetchUserHistoricalReferralCount(
+  userId: string,
+  mode: ReferralCountMode = 'active'
+): Promise<{ totalCount: number; activeCount: number; pendingCount: number }> {
+  if (!userId) {
+    return { totalCount: 0, activeCount: 0, pendingCount: 0 };
+  }
+
+  try {
+    // Query ALL historical referrals (no leaderboard reset cutoff date!)
+    const { data: refRows, error: refErr } = await supabase
+      .from('referrals')
+      .select('referred_user_id, status')
+      .eq('referrer_id', userId);
+
+    const activeIds = new Set<string>();
+    const pendingIds = new Set<string>();
+    const expiredIds = new Set<string>();
+
+    if (!refErr && Array.isArray(refRows)) {
+      for (const row of refRows) {
+        const refUid = row?.referred_user_id;
+        if (!refUid) continue;
+        if (row.status === 'Active') {
+          activeIds.add(refUid);
+        } else if (row.status === 'Pending') {
+          pendingIds.add(refUid);
+        } else if (row.status === 'Expired') {
+          expiredIds.add(refUid);
+        }
+      }
+    }
+
+    // Also include legacy referrals stored only via profiles.referred_by (if any)
+    try {
+      const { data: legacyProfiles } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('referred_by', userId);
+
+      if (Array.isArray(legacyProfiles)) {
+        for (const prof of legacyProfiles) {
+          if (
+            prof?.id &&
+            prof.id !== userId &&
+            !activeIds.has(prof.id) &&
+            !pendingIds.has(prof.id) &&
+            !expiredIds.has(prof.id)
+          ) {
+            pendingIds.add(prof.id);
+          }
+        }
+      }
+    } catch {
+      // Ignore fallback error if RLS restricts profiles
+    }
+
+    const activeCount = activeIds.size;
+    const pendingCount = pendingIds.size;
+    const totalCount = mode === 'all' ? activeCount + pendingCount : activeCount;
+
+    return { totalCount, activeCount, pendingCount };
+  } catch (err) {
+    console.error('Error counting historical referrals:', err);
+    return { totalCount: 0, activeCount: 0, pendingCount: 0 };
+  }
+}
+
 export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
   try {
     const { data: sData } = await supabase
@@ -144,11 +243,12 @@ export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
 
     const fallbackMin = sData?.min_withdraw ? Number(sData.min_withdraw) : 50;
 
+    let baseConfig: WithdrawSettingsConfig | null = null;
     if (sData?.withdraw_settings && typeof sData.withdraw_settings === 'object') {
-      return normalizeWithdrawSettings(sData.withdraw_settings, fallbackMin);
+      baseConfig = normalizeWithdrawSettings(sData.withdraw_settings, fallbackMin);
     }
 
-    // Fallback: check page_rules table for withdraw_settings JSON
+    // Also check page_rules table for withdraw_settings JSON (guaranteed up to date even without extra column)
     const { data: ruleRow } = await supabase
       .from('page_rules')
       .select('rules_text')
@@ -158,13 +258,23 @@ export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
     if (ruleRow?.rules_text) {
       try {
         const parsed = JSON.parse(ruleRow.rules_text);
-        return normalizeWithdrawSettings(parsed, fallbackMin);
+        const ruleConfig = normalizeWithdrawSettings(parsed, fallbackMin);
+        if (!baseConfig) {
+          return ruleConfig;
+        }
+        // Prefer whichever has explicit referral_requirement if system_settings lagged
+        if (!sData?.withdraw_settings?.referral_requirement && parsed?.referral_requirement) {
+          return {
+            ...baseConfig,
+            referral_requirement: ruleConfig.referral_requirement,
+          };
+        }
       } catch {
         // ignore JSON parse error
       }
     }
 
-    return normalizeWithdrawSettings(null, fallbackMin);
+    return baseConfig || normalizeWithdrawSettings(null, fallbackMin);
   } catch (err) {
     console.error('Error loading withdraw settings:', err);
     return normalizeWithdrawSettings(null, 50);

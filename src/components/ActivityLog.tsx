@@ -105,8 +105,8 @@ export default function ActivityLog() {
 
   if (activities.length === 0) {
     return (
-      <div className="text-center p-8 bg-slate-900/50 border border-slate-800 rounded-2xl">
-        <p className="text-slate-400 text-xs">কোনো অ্যাক্টিভিটি পাওয়া যায়নি।</p>
+      <div className="text-center p-8 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl">
+        <p className="text-slate-500 dark:text-slate-400 text-xs">কোনো অ্যাক্টিভিটি পাওয়া যায়নি।</p>
       </div>
     );
   }
@@ -115,34 +115,34 @@ export default function ActivityLog() {
     <div className="space-y-4">
       {activities.map((act, index) => {
         let Icon = Clock;
-        let statusColor = 'text-amber-400 bg-amber-400/10 border-amber-400/20';
+        let statusColor = 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20';
         
         if (act.status === 'Approved') {
           Icon = CheckCircle2;
-          statusColor = 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20';
+          statusColor = 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
         } else if (act.status === 'Rejected') {
           Icon = XCircle;
-          statusColor = 'text-rose-400 bg-rose-400/10 border-rose-400/20';
+          statusColor = 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
         }
 
         if (act.category === 'status') {
             Icon = AlertTriangle;
-            statusColor = 'text-rose-400 bg-rose-400/10 border-rose-400/20';
+            statusColor = 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
         }
 
         return (
-          <div key={`${act.id}-${index}`} className="bg-slate-900/60 border border-slate-850 p-4 rounded-[1.5rem] shadow-sm flex items-start gap-4">
+          <div key={`${act.id}-${index}`} className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-4 rounded-[1.5rem] shadow-sm flex items-start gap-4">
             <div className={`p-2 rounded-xl border ${statusColor}`}>
               <Icon className="w-5 h-5" />
             </div>
             <div className="flex-1">
               <div className="flex justify-between items-start mb-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-400">{act.type}</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">{act.type}</span>
                 <span className="text-[10px] text-slate-500 font-mono font-medium">{formatDateTime(act.date)}</span>
               </div>
-              <p className="text-xs font-bold text-slate-200">{act.title}</p>
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{act.title}</p>
               {act.category !== 'status' && (
-                <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-slate-950 border border-slate-800 text-slate-400">
+                <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                   Status: <span className={statusColor.split(' ')[0]}>{act.status}</span>
                 </div>
               )}

@@ -4,46 +4,30 @@ import { useAuth } from '../context/AuthContext';
 import { Loader2 } from 'lucide-react';
 
 export function ProtectedRoute({ requireAdmin = false }: { requireAdmin?: boolean }) {
-  const { user, profile, loading, authError, refreshProfile } = useAuth();
+  const { user, profile, isAdmin, panelMode, loading, authError } = useAuth();
 
-  if (loading) {
+  if (loading || (user && !profile && !authError)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white">
+        <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-500" />
       </div>
     );
+  }
+
+  if (requireAdmin) {
+    // Never reveal admin route existence to unauthenticated or non-admin users
+    if (!user || !isAdmin) {
+      return <Navigate to="/" replace />;
+    }
+    return <Outlet />;
   }
 
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
-  // If we require admin and profile is still loading without error, show brief loader;
-  // if an authError occurred, let the user retry instead of spinning forever.
-  if (requireAdmin && !profile) {
-    if (authError) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white p-6 text-center">
-          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-            <p className="text-sm font-bold text-slate-300">{authError}</p>
-            <button
-              onClick={() => refreshProfile()}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-xl transition"
-            >
-              আবার চেষ্টা করুন
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
-      </div>
-    );
-  }
-
-  if (requireAdmin && profile?.role !== 'admin') {
+  // Keep Admin Panel completely separate: while in Admin mode, stay on Admin Panel until switched to User mode
+  if (isAdmin && panelMode === 'admin') {
     return <Navigate to="/" replace />;
   }
 
