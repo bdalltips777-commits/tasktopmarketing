@@ -27,8 +27,14 @@ export const sendTelegramMessage = async (text: string) => {
     return;
   }
 
-  const botToken = '8986623311:AAEtFicwrHAIZTu1UVXibZ6GnTXXFQaNQQM';
-  const chatId = '7526226876';
+  const env = (import.meta as any).env || {};
+  const botToken = String(env.VITE_TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = String(env.VITE_TELEGRAM_CHAT_ID || '').trim();
+
+  if (!botToken || !chatId) {
+    return;
+  }
+
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
 
   const params = new URLSearchParams({

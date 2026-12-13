@@ -110,14 +110,20 @@ export default defineConfig(() => {
         devOptions: {
           enabled: true,
           type: 'module',
-          resolveTempFolder: () => path.resolve(__dirname, 'node_modules/.vite-pwa-dev'),
+          resolveTempFolder: () => path.resolve(process.cwd(), 'node_modules/.vite-pwa-dev'),
         },
       }),
       disablePwaDevHmrPlugin(),
     ],
+    base: '/',
+    build: {
+      outDir: 'dist',
+      sourcemap: false,
+      chunkSizeWarningLimit: 1500,
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(process.cwd(), '.'),
       },
     },
     server: {
