@@ -167,14 +167,14 @@ export function getFeeForAmount(amount: number, config?: MethodWithdrawConfig): 
 
 export async function fetchUserHistoricalReferralCount(
   userId: string,
-  mode: ReferralCountMode = 'active'
+  _mode: ReferralCountMode = 'active'
 ): Promise<{ totalCount: number; activeCount: number; pendingCount: number }> {
   if (!userId) {
     return { totalCount: 0, activeCount: 0, pendingCount: 0 };
   }
 
   try {
-    // Query ALL historical referrals (no leaderboard reset cutoff date!)
+    // Query ALL historical referrals (no leaderboard reset cutoff date)
     const { data: refRows, error: refErr } = await supabase
       .from('referrals')
       .select('referred_user_id, status')
@@ -188,17 +188,29 @@ export async function fetchUserHistoricalReferralCount(
       for (const row of refRows) {
         const refUid = row?.referred_user_id;
         if (!refUid) continue;
-        if (row.status === 'Active') {
+        const normalizedStatus = String(row.status || 'pending').trim().toLowerCase();
+
+        if (
+          normalizedStatus === 'completed' ||
+          normalizedStatus === 'approved' ||
+          normalizedStatus === 'active'
+        ) {
           activeIds.add(refUid);
-        } else if (row.status === 'Pending') {
-          pendingIds.add(refUid);
-        } else if (row.status === 'Expired') {
+        } else if (normalizedStatus === 'expired' || normalizedStatus === 'rejected') {
           expiredIds.add(refUid);
+        } else {
+          // Pending referrals MUST NEVER count as active/completed
+          pendingIds.add(refUid);
         }
       }
     }
 
-    // Also include legacy referrals stored only via profiles.referred_by (if any)
+    // Remove any ID that already transitioned cleanly
+    for (const id of activeIds) {
+      pendingIds.delete(id);
+    }
+
+    // Also include legacy referrals stored only via profiles.referred_by (counted as Pending only)
     try {
       const { data: legacyProfiles } = await supabase
         .from('profiles')
@@ -224,7 +236,8 @@ export async function fetchUserHistoricalReferralCount(
 
     const activeCount = activeIds.size;
     const pendingCount = pendingIds.size;
-    const totalCount = mode === 'all' ? activeCount + pendingCount : activeCount;
+    // Pending referrals never count toward completed/active referrals
+    const totalCount = activeCount;
 
     return { totalCount, activeCount, pendingCount };
   } catch (err) {
@@ -242,30 +255,33 @@ export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
       .single();
 
     const fallbackMin = sData?.min_withdraw ? Number(sData.min_withdraw) : 50;
+    const directRequiredReferrals = Number(
+      sData?.required_referrals ?? sData?.min_referrals ?? 0
+    );
 
     let baseConfig: WithdrawSettingsConfig | null = null;
     if (sData?.withdraw_settings && typeof sData.withdraw_settings === 'object') {
       baseConfig = normalizeWithdrawSettings(sData.withdraw_settings, fallbackMin);
     }
 
-    // Also check page_rules table for withdraw_settings JSON (guaranteed up to date even without extra column)
+    // Also check page_rules table for withdraw_settings JSON
     const { data: ruleRow } = await supabase
       .from('page_rules')
       .select('rules_text')
       .eq('page_type', 'withdraw_settings')
       .single();
 
+    let resolvedConfig: WithdrawSettingsConfig | null = baseConfig;
+
     if (ruleRow?.rules_text) {
       try {
         const parsed = JSON.parse(ruleRow.rules_text);
         const ruleConfig = normalizeWithdrawSettings(parsed, fallbackMin);
-        if (!baseConfig) {
-          return ruleConfig;
-        }
-        // Prefer whichever has explicit referral_requirement if system_settings lagged
-        if (!sData?.withdraw_settings?.referral_requirement && parsed?.referral_requirement) {
-          return {
-            ...baseConfig,
+        if (!resolvedConfig) {
+          resolvedConfig = ruleConfig;
+        } else if (!sData?.withdraw_settings?.referral_requirement && parsed?.referral_requirement) {
+          resolvedConfig = {
+            ...resolvedConfig,
             referral_requirement: ruleConfig.referral_requirement,
           };
         }
@@ -274,7 +290,18 @@ export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
       }
     }
 
-    return baseConfig || normalizeWithdrawSettings(null, fallbackMin);
+    const finalConfig = resolvedConfig || normalizeWithdrawSettings(null, fallbackMin);
+
+    // Fallback to top-level system_settings column if configured directly in DB
+    if (!finalConfig.referral_requirement.enabled && directRequiredReferrals > 0) {
+      finalConfig.referral_requirement = {
+        enabled: true,
+        required_count: Math.floor(directRequiredReferrals),
+        count_mode: 'active',
+      };
+    }
+
+    return finalConfig;
   } catch (err) {
     console.error('Error loading withdraw settings:', err);
     return normalizeWithdrawSettings(null, 50);

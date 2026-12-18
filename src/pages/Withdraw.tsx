@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Loader2, CheckCircle2, AlertTriangle, Lock, ShieldCheck, Users, X, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle2, AlertTriangle, Lock, ShieldCheck, Users, X, ArrowRight, Clock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { sendTelegramMessage } from '../lib/telegram';
@@ -26,12 +26,18 @@ export function getWithdrawalFee(amount: number): number {
   return DEFAULT_FEE_MAP[amount] || 0;
 }
 
+interface ToastMessage {
+  type: 'error' | 'success';
+  message: string;
+}
+
 export default function Withdraw() {
   const { user, profile, refreshProfile } = useAuth();
   const [loading, setLoading] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [withdrawSettings, setWithdrawSettings] = useState<WithdrawSettingsConfig>(DEFAULT_WITHDRAW_SETTINGS);
   const [paymentMethod, setPaymentMethod] = useState<WithdrawMethodName>('bKash');
@@ -50,6 +56,16 @@ export default function Withdraw() {
     pendingCount: number;
   }>({ totalCount: 0, activeCount: 0, pendingCount: 0 });
   const [showReferralModal, setShowReferralModal] = useState(false);
+
+  const showToast = (type: 'error' | 'success', message: string) => {
+    setToast({ type, message });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   const activeConfig = withdrawSettings[paymentMethod];
   const anyMethodEnabled = withdrawSettings.bKash.enabled || withdrawSettings.Nagad.enabled;
@@ -95,7 +111,11 @@ export default function Withdraw() {
         setVerificationConfig(verifyCfg);
 
         if (user?.id) {
-          await fetchLatestVerificationRequest(user.id);
+          const [, refCounts] = await Promise.all([
+            fetchLatestVerificationRequest(user.id),
+            fetchUserHistoricalReferralCount(user.id, cfg.referral_requirement?.count_mode || 'active'),
+          ]);
+          setReferralStats(refCounts);
         }
 
         // Pick an enabled method automatically
@@ -179,7 +199,12 @@ export default function Withdraw() {
         );
       }
 
-      // 2. Verify user actually reached minimum withdraw balance before checking referral/verification fee
+      const cleanedAccountNumber = accountNumber.trim();
+      if (!cleanedAccountNumber) {
+        throw new Error('অনুগ্রহ করে আপনার সঠিক পেমেন্ট একাউন্ট নম্বর লিখুন।');
+      }
+
+      // 2. Pre-check balance before verification / referral modals
       if (profile.balance < withdrawAmount) {
         throw new Error('আপনার পর্যাপ্ত ব্যালেন্স নেই!');
       }
@@ -187,107 +212,83 @@ export default function Withdraw() {
       const { data: liveBalProfile } = await supabase
         .from('profiles')
         .select('wallet_balance, is_verified')
-        .eq('id', profile.id)
+        .eq('id', user.id)
         .single();
 
       if (liveBalProfile && Number(liveBalProfile.wallet_balance || 0) < withdrawAmount) {
         throw new Error('আপনার পর্যাপ্ত ব্যালেন্স নেই!');
       }
 
-      // 3. Check live Account Verification Fee (Add Fee) after minimum withdraw & balance pass
+      // 3. Check live Account Verification Fee (Add Fee)
       const latestVerifyCfg = await loadVerificationFeeConfig();
       setVerificationConfig(latestVerifyCfg);
 
-      let isUserVerified = Boolean(profile.isVerified || liveBalProfile?.is_verified);
+      const isUserVerified = Boolean(profile.isVerified || liveBalProfile?.is_verified);
       if (liveBalProfile?.is_verified && !profile.isVerified) {
         await refreshProfile();
       }
 
       if (latestVerifyCfg.enabled && latestVerifyCfg.amount > 0 && !isUserVerified) {
-        if (user?.id) {
-          await fetchLatestVerificationRequest(user.id);
-        }
+        await fetchLatestVerificationRequest(user.id);
         setShowVerifyModal(true);
         setLoading(false);
         return;
       }
 
-      // 4. Final Step: Check Admin Referral Requirement (all historical referrals counted)
+      // 4. Check Admin Active Referral Requirement (Pending referrals NEVER count as Active)
+      const counts = await fetchUserHistoricalReferralCount(
+        user.id,
+        latestSettings.referral_requirement?.count_mode || 'active'
+      );
+      setReferralStats(counts);
+
       const refReq = latestSettings.referral_requirement;
       if (refReq?.enabled && refReq.required_count > 0) {
-        const counts = await fetchUserHistoricalReferralCount(profile.id, refReq.count_mode);
-        setReferralStats(counts);
-        if (counts.totalCount < refReq.required_count) {
+        if (counts.activeCount < refReq.required_count) {
+          const msg = `উইথড্র করতে কমপক্ষে ${refReq.required_count}টি সফল (Active) রেফার প্রয়োজন। আপনার Active রেফার: ${counts.activeCount}টি (Pending: ${counts.pendingCount}টি — পেন্ডিং রেফার Active হিসেবে গণনা হয় না)।`;
           setShowReferralModal(true);
-          setError(
-            `উইথড্র করতে কমপক্ষে ${refReq.required_count}টি ${
-              refReq.count_mode === 'active' ? 'সফল (Active)' : ''
-            } রেফার প্রয়োজন। আপনার বর্তমান রেফার: ${counts.totalCount}টি।`
-          );
+          setError(msg);
+          showToast('error', msg);
           setLoading(false);
           return;
         }
       }
 
-      // Try using the RPC first for safety, fallback to direct update if it fails
-      const { data, error: rpcError } = await supabase.rpc('create_withdrawal', {
-        target_user_id: profile.id,
-        withdraw_amount: withdrawAmount,
-        method: paymentMethod,
-        account: accountNumber,
+      // 5. Bulletproof Atomic Withdrawal via Supabase RPC (NEVER deduct wallet_balance from client)
+      const { data: rpcData, error: rpcError } = await supabase.rpc('request_withdrawal_safe', {
+        p_user_id: user.id,
+        p_amount: withdrawAmount,
+        p_method: paymentMethod,
+        p_account_number: cleanedAccountNumber,
       });
 
-      if (rpcError || data === false) {
-        if (rpcError?.message && rpcError.message.includes('WITHDRAW_BLOCKED:')) {
-          throw new Error(rpcError.message.replace('WITHDRAW_BLOCKED:', '').trim());
-        }
-
-        // Fallback to direct client-side update if RPC is missing/broken
-        const { data: userProfile, error: profileError } = await supabase
-          .from('profiles')
-          .select('wallet_balance')
-          .eq('id', profile.id)
-          .single();
-
-        if (profileError) throw new Error('Could not verify balance.');
-
-        const currentBalance = Number(userProfile.wallet_balance || 0);
-        if (currentBalance < withdrawAmount) {
-          throw new Error('আপনার পর্যাপ্ত ব্যালেন্স নেই!');
-        }
-
-        // Deduct balance
-        const newBalance = currentBalance - withdrawAmount;
-        const { error: updateProfileError } = await supabase
-          .from('profiles')
-          .update({ wallet_balance: newBalance })
-          .eq('id', profile.id);
-
-        if (updateProfileError) throw new Error('Failed to deduct balance.');
-
-        // Create withdrawal record
-        const { error: insertError } = await supabase
-          .from('withdrawals')
-          .insert({
-            user_id: profile.id,
-            amount: withdrawAmount,
-            payment_method: paymentMethod,
-            account_number: accountNumber,
-            status: 'Pending',
-          });
-
-        if (insertError) {
-          throw new Error(insertError.message);
-        }
+      if (rpcError) {
+        const cleanMessage = rpcError.message?.includes('WITHDRAW_BLOCKED:')
+          ? rpcError.message.replace('WITHDRAW_BLOCKED:', '').trim()
+          : rpcError.message || 'উইথড্র রিকোয়েস্ট প্রসেস করা সম্ভব হয়নি। আপনার ব্যালেন্স অপরিবর্তিত রয়েছে।';
+        throw new Error(cleanMessage);
       }
 
-      const message = `💰 <b>New Withdrawal Request!</b>\n👤 <b>User:</b> ${user.email}\n💵 <b>Amount:</b> ${withdrawAmount} BDT\n🏦 <b>Method:</b> ${paymentMethod} (${accountNumber})`;
+      const rpcResult = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (!rpcResult || rpcResult.ok !== true) {
+        const errMsg =
+          rpcResult?.error ||
+          'উইথড্র রিকোয়েস্ট সম্পন্ন হয়নি। আপনার ব্যালেন্স অপরিবর্তিত রয়েছে।';
+        throw new Error(errMsg);
+      }
+
+      // Refresh profile balance only after server-side atomic RPC succeeded
+      await refreshProfile();
+
+      const message = `💰 <b>New Withdrawal Request!</b>\n👤 <b>User:</b> ${user.email || profile.full_name || user.id}\n💵 <b>Amount:</b> ${withdrawAmount} BDT\n🏦 <b>Method:</b> ${paymentMethod} (${cleanedAccountNumber})`;
       sendTelegramMessage(message);
 
+      showToast('success', 'উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে!');
       setSuccess(true);
-      await refreshProfile();
     } catch (e: any) {
-      setError(e.message || 'Error processing withdrawal');
+      const errMsg = e?.message || 'Error processing withdrawal';
+      setError(errMsg);
+      showToast('error', errMsg);
     } finally {
       setLoading(false);
     }
@@ -310,8 +311,39 @@ export default function Withdraw() {
     );
   }
 
+  const refReq = withdrawSettings.referral_requirement;
+  const isRefReqEnabled = Boolean(refReq?.enabled && refReq.required_count > 0);
+  const meetsRefReq = !isRefReqEnabled || referralStats.activeCount >= (refReq?.required_count || 0);
+
   return (
     <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 pb-20 transition-colors duration-200">
+      {/* Floating Toast Alert */}
+      {toast && (
+        <div className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 animate-in fade-in slide-in-from-top-3 duration-200">
+          <div
+            className={`flex items-start gap-3 p-4 rounded-2xl border shadow-2xl backdrop-blur-md ${
+              toast.type === 'error'
+                ? 'bg-rose-600/95 border-rose-400/40 text-white'
+                : 'bg-emerald-600/95 border-emerald-400/40 text-white'
+            }`}
+          >
+            {toast.type === 'error' ? (
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+            )}
+            <p className="text-xs font-bold leading-relaxed flex-1">{toast.message}</p>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="p-1 rounded-lg hover:bg-white/15 transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <header className="sticky top-0 z-10 backdrop-blur-md bg-white/85 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
@@ -346,6 +378,53 @@ export default function Withdraw() {
                 </div>
                 <p className="text-3xl sm:text-4xl font-black flex items-center gap-1">
                   <span className="text-xl font-normal text-indigo-100">৳</span> {profile?.balance?.toFixed(2) || '0.00'}
+                </p>
+              </div>
+
+              {/* Active vs Pending Referrals Status Card */}
+              <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-850 p-5 rounded-2xl space-y-3 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                    রেফারেল স্ট্যাটাস (Referral Status)
+                  </p>
+                  {isRefReqEnabled && (
+                    <span
+                      className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
+                        meetsRefReq
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                      }`}
+                    >
+                      {meetsRefReq ? 'শর্ত পূরণ হয়েছে' : `প্রয়োজন: ${refReq?.required_count} Active`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      সফল (Active)
+                    </p>
+                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      {referralStats.activeCount} টি
+                      {isRefReqEnabled && (
+                        <span className="text-xs font-bold opacity-75"> / {refReq?.required_count}</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> অপেক্ষমান (Pending)
+                    </p>
+                    <p className="text-lg font-black text-amber-700 dark:text-amber-300 mt-0.5">
+                      {referralStats.pendingCount} টি
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-relaxed">
+                  শুধুমাত্র <span className="text-emerald-600 dark:text-emerald-400">Active (Completed)</span> রেফার উইথড্র শর্তে গণনা হয়। Pending রেফাররা অন্তত ১টি কাজ সম্পন্ন করলেই Active হবে।
                 </p>
               </div>
 
@@ -384,8 +463,9 @@ export default function Withdraw() {
             <div className="lg:col-span-7">
               <form onSubmit={handleWithdraw} className="space-y-6 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-850 p-6 sm:p-8 rounded-[2rem] shadow-lg dark:shadow-xl">
                 {error && (
-                  <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold rounded-2xl">
-                    {error}
+                  <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold rounded-2xl flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                    <span>{error}</span>
                   </div>
                 )}
 
@@ -531,7 +611,7 @@ export default function Withdraw() {
                   type="submit"
                   disabled={
                     loading ||
-                    !accountNumber ||
+                    !accountNumber.trim() ||
                     !anyMethodEnabled ||
                     !activeConfig.enabled ||
                     !amount ||
@@ -599,33 +679,41 @@ export default function Withdraw() {
               </div>
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  উইথড্র করতে রেফার প্রয়োজন!
+                  উইথড্র করতে Active রেফার প্রয়োজন!
                 </h3>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                  মিনিমাম রেফার শর্ত পূরণ হলেই উইথড্র চালু হবে
+                  প্রয়োজনীয় সংখ্যক সফল (Active) রেফার পূরণ হলেই উইথড্র চালু হবে
                 </p>
               </div>
             </div>
 
             {(() => {
               const required = withdrawSettings.referral_requirement?.required_count || 1;
-              const mode = withdrawSettings.referral_requirement?.count_mode || 'active';
-              const current = referralStats.totalCount;
-              const remaining = Math.max(0, required - current);
-              const pct = Math.min(100, Math.round((current / required) * 100));
+              const activeCurrent = referralStats.activeCount;
+              const pendingCurrent = referralStats.pendingCount;
+              const remaining = Math.max(0, required - activeCurrent);
+              const pct = Math.min(100, Math.round((activeCurrent / required) * 100));
 
               return (
                 <div className="space-y-4">
                   <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-600 dark:text-slate-400 font-bold">
-                        প্রয়োজনীয় {mode === 'active' ? 'সফল (Active)' : 'মোট'} রেফার
+                        প্রয়োজনীয় সফল (Active) রেফার
                       </span>
                       <span className="text-cyan-700 dark:text-cyan-300 font-black">{required} টি</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-600 dark:text-slate-400 font-bold">আপনার মোট রেফার (আগের সবসহ)</span>
-                      <span className="text-slate-900 dark:text-white font-black">{current} টি</span>
+                      <span className="text-slate-600 dark:text-slate-400 font-bold">
+                        আপনার সফল (Active) রেফার
+                      </span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-black">{activeCurrent} টি</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-600 dark:text-slate-400 font-bold">
+                        অপেক্ষমান (Pending) রেফার
+                      </span>
+                      <span className="text-amber-600 dark:text-amber-400 font-black">{pendingCurrent} টি</span>
                     </div>
                     <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div
@@ -634,13 +722,13 @@ export default function Withdraw() {
                       />
                     </div>
                     <p className="text-xs font-bold text-amber-700 dark:text-amber-300 text-center">
-                      উইথড্র দিতে আরও {remaining} টি {mode === 'active' ? 'সফল (Active) ' : ''}রেফার করুন!
+                      উইথড্র দিতে আরও {remaining} টি সফল (Active) রেফার প্রয়োজন!
                     </p>
                   </div>
 
-                  {mode === 'active' && referralStats.pendingCount > 0 && (
+                  {pendingCurrent > 0 && (
                     <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/25 rounded-xl p-3 text-xs font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
-                      আপনার আরও <span className="text-amber-700 dark:text-amber-300 font-black">{referralStats.pendingCount} টি</span> পেন্ডিং রেফার রয়েছে—তারা যেকোনো ১টি কাজ সম্পন্ন করলেই সফল রেফার হিসেবে গণনা হবে।
+                      আপনার <span className="text-amber-700 dark:text-amber-300 font-black">{pendingCurrent} টি</span> পেন্ডিং রেফার রয়েছে (পেন্ডিং রেফার Active হিসেবে গণনা হয় না)। তারা যেকোনো ১টি কাজ সম্পন্ন করলেই সফল (Active) রেফার হিসেবে গণনা হবে।
                     </div>
                   )}
 
@@ -668,4 +756,3 @@ export default function Withdraw() {
     </div>
   );
 }
-
