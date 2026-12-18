@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
@@ -11,6 +11,7 @@ import WithdrawControlPanel from '../components/WithdrawControlPanel';
 import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
 import DepositAdminPanel from '../components/DepositAdminPanel';
 import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
+import ReferralsAdminPanel from '../components/ReferralsAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -58,7 +59,7 @@ import {
 
 export default function Admin() {
   const { user, profile, isAdmin, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
   
   const [settings, setSettings] = useState<any>({
     gmail_price: 10.00,
@@ -165,6 +166,7 @@ export default function Admin() {
   );
   const [savingVerificationFeeConfig, setSavingVerificationFeeConfig] = useState(false);
   const [verificationFeeRequests, setVerificationFeeRequests] = useState<any[]>([]);
+  const [referralsList, setReferralsList] = useState<any[]>([]);
 
   // Auto-Suspend / Success Rate Control states
   const [autoBanConfig, setAutoBanConfig] = useState<AutoBanConfig>(DEFAULT_AUTO_BAN_CONFIG);
@@ -524,10 +526,98 @@ export default function Admin() {
           );
         }
       } catch {}
+
+      try {
+        const { data: allRefs, error: refErr } = await supabase
+          .from('referrals')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!refErr && allRefs) {
+          const { data: allProfs } = await supabase
+            .from('profiles')
+            .select('id, full_name, email, telegram_id, telegram_username, auth_provider');
+          const profById = new Map((allProfs || []).map((p: any) => [p.id, p]));
+          const gmailApprovedByUser = new Map<string, number>();
+          mappedSubs.forEach((s: any) => {
+            if (s.type === 'gmail' && s.status === 'Approved') {
+              gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
+            }
+          });
+          setReferralsList(
+            allRefs.map((r: any) => {
+              const referrer = profById.get(r.referrer_id);
+              const referred = profById.get(r.referred_user_id);
+              return {
+                id: r.id,
+                referrer_id: r.referrer_id,
+                referred_user_id: r.referred_user_id,
+                reward_amount: Number(r.reward_amount || sData?.referral_bonus || 5.0),
+                status: r.status || 'Pending',
+                created_at: r.created_at,
+                referrer_name: referrer?.full_name || 'Unknown',
+                referrer_email: referrer?.email || '',
+                referrer_tg_username: referrer?.telegram_username || null,
+                referrer_auth_provider: referrer?.auth_provider || 'email',
+                referred_name: referred?.full_name || 'Unknown',
+                referred_email: referred?.email || '',
+                referred_tg_username: referred?.telegram_username || null,
+                referred_tg_id: referred?.telegram_id || null,
+                referred_auth_provider: referred?.auth_provider || 'email',
+                gmail_approved_count: gmailApprovedByUser.get(r.referred_user_id) || 0,
+              };
+            })
+          );
+        }
+      } catch {}
     } catch (e) {
       console.error('Error fetching admin data:', e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleApproveReferral = async (refRow: any) => {
+    setActioningId(refRow.id);
+    try {
+      const exactBonus = Number(settings?.referral_bonus || refRow.reward_amount || 5.0);
+      const { error } = await supabase
+        .from('referrals')
+        .update({ status: 'Active', reward_amount: exactBonus })
+        .eq('id', refRow.id)
+        .eq('status', 'Pending');
+
+      if (error) throw new Error(error.message);
+
+      setReferralsList((prev) =>
+        prev.map((r) => (r.id === refRow.id ? { ...r, status: 'Active', reward_amount: exactBonus } : r))
+      );
+      showToast(`রেফারেল অ্যাপ্রুভ হয়েছে এবং ৳${exactBonus.toFixed(2)} বোনাস যুক্ত হয়েছে!`, 'success');
+    } catch (err: any) {
+      showToast('Error approving referral: ' + err.message, 'error');
+    } finally {
+      setActioningId(null);
+    }
+  };
+
+  const handleExpireReferral = async (refRow: any) => {
+    setActioningId(refRow.id);
+    try {
+      const { error } = await supabase
+        .from('referrals')
+        .update({ status: 'Expired' })
+        .eq('id', refRow.id)
+        .eq('status', 'Pending');
+
+      if (error) throw new Error(error.message);
+
+      setReferralsList((prev) =>
+        prev.map((r) => (r.id === refRow.id ? { ...r, status: 'Expired' } : r))
+      );
+      showToast('রেফারেল বাতিল (Expired) করা হয়েছে।', 'success');
+    } catch (err: any) {
+      showToast('Error rejecting referral: ' + err.message, 'error');
+    } finally {
+      setActioningId(null);
     }
   };
 
@@ -1009,63 +1099,75 @@ export default function Admin() {
       const exactBonus = Number(settings?.referral_bonus || 5.00);
 
       // One-Chance Referral Trigger Direct
-      // Check if there is a pending referral record in the referrals table
+      // Check if there is an existing referral record in the referrals table
       let pendingReferral = null;
-      const { data: pendingReferrals, error: refError } = await supabase
+      const { data: existingRefs, error: refError } = await supabase
         .from('referrals')
         .select('*')
-        .eq('referred_user_id', submission.user_id)
-        .eq('status', 'Pending');
+        .eq('referred_user_id', submission.user_id);
 
-      if (!refError && pendingReferrals && pendingReferrals.length > 0) {
-        pendingReferral = pendingReferrals[0];
+      if (!refError && existingRefs && existingRefs.length > 0) {
+        if (existingRefs[0].status === 'Pending') {
+          pendingReferral = existingRefs[0];
+        }
       } else {
-        // If not found in referrals table, check if the user has a referred_by in their profile
-        // and create a pending referral record retroactively to process it.
         const { data: userProfile } = await supabase
           .from('profiles')
           .select('referred_by')
           .eq('id', submission.user_id)
           .single();
-          
-        if (userProfile?.referred_by) {
-           // Ensure it hasn't already been processed (no record in referrals means it hasn't)
-           // Create it now so we can process it
-           const { data: newRef } = await supabase
-             .from('referrals')
-             .insert({
-                referrer_id: userProfile.referred_by,
-                referred_user_id: submission.user_id,
-                reward_amount: exactBonus,
-                status: 'Pending'
-             })
-             .select()
-             .single();
-             
-           if (newRef) {
-             pendingReferral = newRef;
-           }
+
+        if (userProfile?.referred_by && userProfile.referred_by !== submission.user_id) {
+          const { data: newRef } = await supabase
+            .from('referrals')
+            .insert({
+              referrer_id: userProfile.referred_by,
+              referred_user_id: submission.user_id,
+              reward_amount: exactBonus,
+              status: 'Pending',
+            })
+            .select()
+            .single();
+
+          if (newRef) {
+            pendingReferral = newRef;
+          }
         }
       }
 
       if (pendingReferral && submission.type === 'gmail') {
-        // ATOMIC TRANSACTION VIA DATABASE TRIGGER
-        // We set the status to Active AND force the exact reward amount from settings.
-        // The trigger 'trigger_referral_update' will safely and atomically add this exact amount 
-        // to the referrer's wallet inside a single database transaction.
         const { error: updateError } = await supabase
           .from('referrals')
-          .update({ 
+          .update({
             status: 'Active',
-            reward_amount: exactBonus
+            reward_amount: exactBonus,
           })
           .eq('referred_user_id', submission.user_id)
           .eq('status', 'Pending');
-          
+
         if (updateError) {
-           console.error("Failed to update referral to Active:", updateError);
-           // Even if it fails (e.g. missing trigger), don't break the submission approval
+          console.error('Failed to update referral to Active:', updateError);
+        } else {
+          setReferralsList((prev) =>
+            prev.map((r) =>
+              r.referred_user_id === submission.user_id && r.status === 'Pending'
+                ? { ...r, status: 'Active', reward_amount: exactBonus, gmail_approved_count: (r.gmail_approved_count || 0) + 1 }
+                : r
+            )
+          );
         }
+      } else if (submission.type === 'gmail') {
+        setReferralsList((prev) =>
+          prev.map((r) =>
+            r.referred_user_id === submission.user_id
+              ? {
+                  ...r,
+                  status: r.status === 'Pending' ? 'Active' : r.status,
+                  gmail_approved_count: (r.gmail_approved_count || 0) + 1,
+                }
+              : r
+          )
+        );
       }
 
       setSubmissions(prev => prev.map(s => {
@@ -1122,35 +1224,36 @@ export default function Admin() {
 
       // One-Chance Referral Trigger Direct - Expire
       let pendingReferral = null;
-      const { data: pendingReferrals, error: refError } = await supabase
+      const { data: existingRefs, error: refError } = await supabase
         .from('referrals')
         .select('*')
-        .eq('referred_user_id', submission.user_id)
-        .eq('status', 'Pending');
+        .eq('referred_user_id', submission.user_id);
 
-      if (!refError && pendingReferrals && pendingReferrals.length > 0) {
-        pendingReferral = pendingReferrals[0];
+      if (!refError && existingRefs && existingRefs.length > 0) {
+        if (existingRefs[0].status === 'Pending') {
+          pendingReferral = existingRefs[0];
+        }
       } else {
         const { data: userProfile } = await supabase
           .from('profiles')
           .select('referred_by')
           .eq('id', submission.user_id)
           .single();
-          
-        if (userProfile?.referred_by) {
-           const { data: newRef } = await supabase
-             .from('referrals')
-             .insert({
-                referrer_id: userProfile.referred_by,
-                referred_user_id: submission.user_id,
-                status: 'Pending'
-             })
-             .select()
-             .single();
-             
-           if (newRef) {
-             pendingReferral = newRef;
-           }
+
+        if (userProfile?.referred_by && userProfile.referred_by !== submission.user_id) {
+          const { data: newRef } = await supabase
+            .from('referrals')
+            .insert({
+              referrer_id: userProfile.referred_by,
+              referred_user_id: submission.user_id,
+              status: 'Pending',
+            })
+            .select()
+            .single();
+
+          if (newRef) {
+            pendingReferral = newRef;
+          }
         }
       }
 
@@ -1160,9 +1263,17 @@ export default function Admin() {
           .update({ status: 'Expired' })
           .eq('referred_user_id', submission.user_id)
           .eq('status', 'Pending');
-          
+
         if (updateError) {
-          console.error("Failed to update referral to Expired:", updateError);
+          console.error('Failed to update referral to Expired:', updateError);
+        } else {
+          setReferralsList((prev) =>
+            prev.map((r) =>
+              r.referred_user_id === submission.user_id && r.status === 'Pending'
+                ? { ...r, status: 'Expired' }
+                : r
+            )
+          );
         }
       }
 
@@ -1731,6 +1842,7 @@ export default function Admin() {
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
   const pendingDepositsCount = deposits.filter(d => d.status === 'Pending').length;
   const pendingVerificationFeesCount = verificationFeeRequests.filter(v => v.status === 'Pending').length;
+  const pendingReferralsCount = referralsList.filter(r => r.status === 'Pending').length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
@@ -1781,6 +1893,10 @@ export default function Admin() {
           <button onClick={() => setActiveTab('verification_fee')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'verification_fee' ? 'border-violet-500 text-violet-400 bg-violet-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <ShieldCheck className="w-4 h-4" /> Add Fee (এড ফি)
             {pendingVerificationFeesCount > 0 && <span className="bg-violet-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingVerificationFeesCount}</span>}
+          </button>
+          <button onClick={() => setActiveTab('referrals')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'referrals' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <Users className="w-4 h-4" /> Referrals
+            {pendingReferralsCount > 0 && <span className="bg-emerald-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingReferralsCount}</span>}
           </button>
           <button onClick={() => setActiveTab('users')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'users' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Shield className="w-4 h-4" /> User Management
@@ -3916,6 +4032,17 @@ export default function Admin() {
             requests={verificationFeeRequests}
             onApproveRequest={handleApproveVerificationFee}
             onRejectRequest={handleRejectVerificationFee}
+            actioningId={actioningId}
+          />
+        )}
+
+        {/* Tab: Referrals Verification & Approval */}
+        {activeTab === 'referrals' && (
+          <ReferralsAdminPanel
+            referrals={referralsList}
+            defaultBonus={Number(settings?.referral_bonus || 5.0)}
+            onApproveReferral={handleApproveReferral}
+            onExpireReferral={handleExpireReferral}
             actioningId={actioningId}
           />
         )}

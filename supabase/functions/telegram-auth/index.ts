@@ -174,28 +174,17 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    let body: { initData?: string; startParam?: string } = {};
-    try {
-      body = (await req.json()) as { initData?: string; startParam?: string };
-    } catch {
-      return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-    }
-
+    const body = (await req.json().catch(() => ({}))) as {
+      initData?: string;
+      start_param?: string;
+      startParam?: string;
+    };
     const initData = typeof body.initData === 'string' ? body.initData.trim() : '';
-    if (!initData) {
-      return jsonResponse({ error: 'Missing Telegram initData.' }, 400);
-    }
+    if (!initData) return jsonResponse({ error: 'Missing Telegram initData.' }, 400);
 
-    // 1. Cryptographically verify initData via HMAC-SHA256
-    const { user: tgUser, startParam: initStartParam } = await verifyTelegramInitData(
-      initData,
-      botToken
-    );
-
+    const { user: tgUser, startParam: initStartParam } = await verifyTelegramInitData(initData, botToken);
     const telegramId = String(tgUser.id);
-    const telegramUsername = tgUser.username
-      ? tgUser.username.replace(/^@/, '').trim()
-      : null;
+    const telegramUsername = tgUser.username ? tgUser.username.replace(/^@/, '').trim() : null;
     const fullName =
       [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim() ||
       telegramUsername ||
@@ -203,97 +192,104 @@ Deno.serve(async (req: Request) => {
     const telegramEmail = `${telegramId}@${TELEGRAM_EMAIL_DOMAIN}`;
 
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
-
     const supabaseAnon = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // 2. Check if a Telegram-based account already exists in public.profiles
-    //    NEVER auto-merge with any standard website email account.
+    // 1. Strict brand-new user check: check BOTH telegram_id and email before user creation
     const { data: existingProfile, error: lookupError } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, full_name, telegram_id, telegram_username, auth_provider, is_blocked')
-      .eq('telegram_id', telegramId)
+      .select('id, email, full_name, telegram_id, telegram_username, auth_provider, is_blocked, referred_by')
+      .or(`telegram_id.eq.${telegramId},email.eq.${telegramEmail}`)
       .maybeSingle();
 
     if (lookupError) {
-      return jsonResponse(
-        { error: `Database lookup failed: ${lookupError.message}` },
-        500
-      );
+      return jsonResponse({ error: `Database lookup failed: ${lookupError.message}` }, 500);
     }
 
     let targetAuthEmail = telegramEmail;
 
     if (existingProfile) {
-      if (existingProfile.is_blocked) {
-        return jsonResponse({ error: 'ACCOUNT_SUSPENDED' }, 403);
-      }
+      // Existing user: NEVER set or overwrite referred_by
+      if (existingProfile.is_blocked) return jsonResponse({ error: 'ACCOUNT_SUSPENDED' }, 403);
 
-      // Ensure we strictly authenticate the isolated Telegram account
       const { data: authUserResult, error: authUserErr } =
         await supabaseAdmin.auth.admin.getUserById(existingProfile.id);
 
       if (authUserErr || !authUserResult?.user?.email) {
-        return jsonResponse(
-          { error: 'Associated Telegram auth account could not be loaded.' },
-          500
-        );
+        return jsonResponse({ error: 'Associated Telegram auth account could not be loaded.' }, 500);
       }
 
       targetAuthEmail = authUserResult.user.email;
 
-      // Sync latest Telegram display name / username if changed
-      if (
-        existingProfile.telegram_username !== telegramUsername ||
-        (!existingProfile.full_name && fullName)
-      ) {
+      const profileUpdates: Record<string, unknown> = {};
+      if (!existingProfile.telegram_id) {
+        profileUpdates.telegram_id = telegramId;
+      }
+      if (existingProfile.telegram_username !== telegramUsername) {
+        profileUpdates.telegram_username = telegramUsername;
+      }
+      if (!existingProfile.full_name && fullName) {
+        profileUpdates.full_name = fullName;
+      }
+      if (existingProfile.auth_provider !== 'telegram') {
+        profileUpdates.auth_provider = 'telegram';
+      }
+
+      if (Object.keys(profileUpdates).length > 0) {
         await supabaseAdmin
           .from('profiles')
-          .update({
-            telegram_username: telegramUsername,
-            full_name: existingProfile.full_name || fullName,
-            auth_provider: 'telegram',
-          })
+          .update(profileUpdates)
           .eq('id', existingProfile.id);
       }
     } else {
-      // 3. Brand new Telegram user: resolve optional referral param safely (code or UUID)
-      const rawRefCandidate = (initStartParam || body.startParam || '').trim();
+      // Brand-new Telegram user ONLY: resolve referral_code strictly (case-insensitive) & block self-referral
+      const bodyStartParam =
+        typeof body.start_param === 'string'
+          ? body.start_param
+          : typeof body.startParam === 'string'
+            ? body.startParam
+            : '';
+      const rawRefCandidate = (initStartParam || bodyStartParam || '').trim();
       let resolvedReferrerId: string | null = null;
 
       if (rawRefCandidate) {
         if (UUID_REGEX.test(rawRefCandidate)) {
           const { data: refById } = await supabaseAdmin
             .from('profiles')
-            .select('id')
+            .select('id, telegram_id, email')
             .eq('id', rawRefCandidate)
             .maybeSingle();
-          if (refById?.id) {
+          if (
+            refById?.id &&
+            String(refById.telegram_id || '').trim() !== telegramId &&
+            String(refById.email || '').trim().toLowerCase() !== telegramEmail.toLowerCase()
+          ) {
             resolvedReferrerId = refById.id;
           }
-        } else {
+        } else if (/^[a-zA-Z0-9_-]{3,32}$/.test(rawRefCandidate)) {
+          const escapedCode = rawRefCandidate.replace(/_/g, '\\_');
           const { data: refByCode } = await supabaseAdmin
             .from('profiles')
-            .select('id')
-            .eq('referral_code', rawRefCandidate.toUpperCase())
+            .select('id, telegram_id, email')
+            .ilike('referral_code', escapedCode)
+            .limit(1)
             .maybeSingle();
-          if (refByCode?.id) {
+          if (
+            refByCode?.id &&
+            String(refByCode.telegram_id || '').trim() !== telegramId &&
+            String(refByCode.email || '').trim().toLowerCase() !== telegramEmail.toLowerCase()
+          ) {
             resolvedReferrerId = refByCode.id;
           }
         }
       }
 
-      // Create brand-new isolated Supabase Auth user (<telegram_id>@telegram.tasktop.local)
       let userId: string | null = null;
+      let isBrandNewAuthUser = false;
+
       const { data: createdAuth, error: createAuthError } =
         await supabaseAdmin.auth.admin.createUser({
           email: telegramEmail,
@@ -308,18 +304,11 @@ Deno.serve(async (req: Request) => {
         });
 
       if (createAuthError) {
-        // Handle recovery if auth user existed from a partial signup with this exact dummy Telegram email
-        const isAlreadyRegistered = createAuthError.message
-          .toLowerCase()
-          .includes('already');
-
-        if (!isAlreadyRegistered) {
-          return jsonResponse(
-            { error: `Failed to create Telegram user: ${createAuthError.message}` },
-            500
-          );
+        if (!createAuthError.message.toLowerCase().includes('already')) {
+          return jsonResponse({ error: `Failed to create Telegram user: ${createAuthError.message}` }, 500);
         }
-
+        // Auth user already existed previously -> NOT a brand-new user; NEVER attach referral
+        isBrandNewAuthUser = false;
         const { data: existingByEmail } = await supabaseAdmin
           .from('profiles')
           .select('id')
@@ -329,7 +318,6 @@ Deno.serve(async (req: Request) => {
         if (existingByEmail?.id) {
           userId = existingByEmail.id;
         } else {
-          // Recover orphan auth.users record strictly matching <telegram_id>@telegram.tasktop.local
           const { data: linkProbe } = await supabaseAdmin.auth.admin.generateLink({
             type: 'magiclink',
             email: telegramEmail,
@@ -337,17 +325,18 @@ Deno.serve(async (req: Request) => {
           userId = linkProbe?.user?.id ?? null;
         }
       } else {
+        isBrandNewAuthUser = true;
         userId = createdAuth.user?.id ?? null;
       }
 
-      if (!userId) {
-        return jsonResponse(
-          { error: 'Unable to resolve newly created Telegram user ID.' },
-          500
-        );
-      }
+      if (!userId) return jsonResponse({ error: 'Unable to resolve newly created Telegram user ID.' }, 500);
 
-      // Ensure public.profiles record has telegram_id, telegram_username, and auth_provider = 'telegram'
+      // Only apply referral if auth user was genuinely created right now AND referrer !== new user
+      const finalReferrerId =
+        isBrandNewAuthUser && resolvedReferrerId && resolvedReferrerId !== userId
+          ? resolvedReferrerId
+          : null;
+
       const { data: triggerProfile } = await supabaseAdmin
         .from('profiles')
         .select('id, referral_code, referred_by')
@@ -362,21 +351,14 @@ Deno.serve(async (req: Request) => {
           full_name: fullName,
           email: telegramEmail,
         };
-        if (!triggerProfile.referred_by && resolvedReferrerId && resolvedReferrerId !== userId) {
-          updatePayload.referred_by = resolvedReferrerId;
+        if (isBrandNewAuthUser && !triggerProfile.referred_by && finalReferrerId) {
+          updatePayload.referred_by = finalReferrerId;
         }
-
         const { error: updateErr } = await supabaseAdmin
           .from('profiles')
           .update(updatePayload)
           .eq('id', userId);
-
-        if (updateErr) {
-          return jsonResponse(
-            { error: `Failed to update Telegram profile: ${updateErr.message}` },
-            500
-          );
-        }
+        if (updateErr) return jsonResponse({ error: `Failed to update Telegram profile: ${updateErr.message}` }, 500);
       } else {
         const { error: insertErr } = await supabaseAdmin.from('profiles').insert({
           id: userId,
@@ -385,19 +367,43 @@ Deno.serve(async (req: Request) => {
           role: 'user',
           wallet_balance: 0.0,
           referral_code: generateReferralCode(),
-          referred_by: resolvedReferrerId !== userId ? resolvedReferrerId : null,
+          referred_by: finalReferrerId,
           phone_number: '',
           is_blocked: false,
           telegram_id: telegramId,
           telegram_username: telegramUsername,
           auth_provider: 'telegram',
         });
+        if (insertErr) return jsonResponse({ error: `Failed to insert Telegram profile: ${insertErr.message}` }, 500);
+      }
 
-        if (insertErr) {
-          return jsonResponse(
-            { error: `Failed to insert Telegram profile: ${insertErr.message}` },
-            500
-          );
+      // Ensure a Pending referral record exists for valid brand-new referred users (0 bonus paid upfront)
+      if (isBrandNewAuthUser && finalReferrerId) {
+        const { data: existingRefRow } = await supabaseAdmin
+          .from('referrals')
+          .select('id')
+          .eq('referred_user_id', userId)
+          .maybeSingle();
+
+        if (!existingRefRow) {
+          const { data: sysSettings } = await supabaseAdmin
+            .from('system_settings')
+            .select('referral_bonus')
+            .eq('id', 1)
+            .maybeSingle();
+          const rewardAmount = Number(sysSettings?.referral_bonus ?? 5.0);
+
+          await supabaseAdmin
+            .from('referrals')
+            .upsert(
+              {
+                referrer_id: finalReferrerId,
+                referred_user_id: userId,
+                reward_amount: rewardAmount,
+                status: 'Pending',
+              },
+              { onConflict: 'referred_user_id', ignoreDuplicates: true }
+            );
         }
       }
 

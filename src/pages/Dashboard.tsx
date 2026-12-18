@@ -8,6 +8,7 @@ import SiteMenu from '../components/SiteMenu';
 import SiteLegalFooter from '../components/SiteLegalFooter';
 import ThemeToggleButton from '../components/ThemeToggleButton';
 import PanelModeSwitch from '../components/PanelModeSwitch';
+import { getUserReferralLink } from '../lib/telegramMiniApp';
 
 export default function Dashboard() {
   const { user, profile, isTelegramMiniApp, loading: authLoading, authError, refreshProfile, logout } = useAuth();
@@ -62,10 +63,10 @@ export default function Dashboard() {
         }
       }
     };
-    if (currentUser?.id) {
+    if (currentUser?.id && !isTelegramMiniApp && profile?.authProvider !== 'telegram') {
       handleReferral();
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, isTelegramMiniApp, profile?.authProvider]);
 
   useEffect(() => {
     let mounted = true;
@@ -100,11 +101,21 @@ export default function Dashboard() {
     };
   }, []);
 
-  const siteDomain = settings?.referral_domain || window.location.hostname || 'tasktopmarketing.onrender.com';
-  const referralLink = `${window.location.protocol}//${siteDomain}/signup?ref=${profile?.referralCode || ''}`;
+  const referralLink = getUserReferralLink(profile, settings?.referral_domain);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(referralLink);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(referralLink);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = referralLink;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

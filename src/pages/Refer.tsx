@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Users, Copy, Check, Loader2, Info } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
+import { getUserReferralLink } from '../lib/telegramMiniApp';
 
 export default function Refer() {
   const { profile } = useAuth();
@@ -35,11 +36,13 @@ export default function Refer() {
           created_at,
           profiles!referred_user_id (
             full_name,
-            email
+            email,
+            telegram_username,
+            auth_provider
           )
         `)
         .eq('referrer_id', user.id)
-        .order('created_at', { ascending: false }); // নতুনগুলো একদম উপরে দেখাবে
+        .order('created_at', { ascending: false });
 
       if (error) throw error;
 
@@ -78,11 +81,21 @@ export default function Refer() {
     fetchMyReferrals();
   }, [profile]);
 
-  const siteDomain = settings?.referral_domain || window.location.hostname || 'tasktopmarketing.onrender.com';
-  const referralLink = `${window.location.protocol}//${siteDomain}/signup?ref=${profile?.referralCode || ''}`;
+  const referralLink = getUserReferralLink(profile, settings?.referral_domain);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(referralLink);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(referralLink);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = referralLink;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -170,12 +183,20 @@ export default function Refer() {
                       maskedEmail = `***@${domain}`;
                     }
                   }
+                  const isTgMember = resolvedRef.profiles?.auth_provider === 'telegram';
+                  const tgHandle = resolvedRef.profiles?.telegram_username
+                    ? `@${resolvedRef.profiles.telegram_username}`
+                    : 'Telegram User';
                   return (
                     <div key={i} className="flex justify-between items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 gap-2">
                       <div className="flex flex-col gap-1 min-w-0">
                         <p className="text-sm font-bold text-slate-800 dark:text-slate-300 truncate">{resolvedRef.profiles?.full_name || 'Unknown'}</p>
                         <p className="text-[11px] font-mono text-slate-500 truncate">
-                          {maskedEmail !== 'Unknown' ? maskedEmail : (resolvedRef.profiles?.email || 'Unknown')}
+                          {isTgMember
+                            ? tgHandle
+                            : maskedEmail !== 'Unknown'
+                              ? maskedEmail
+                              : resolvedRef.profiles?.email || 'Unknown'}
                         </p>
                       </div>
                       <div className="shrink-0">

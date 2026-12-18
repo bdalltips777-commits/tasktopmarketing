@@ -106,3 +106,231 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ============================================================================
+-- 3. ANTI-FAKE REFERRAL ENFORCEMENT (DATABASE LEVEL)
+--    1) Brand-new user only (cannot assign referred_by to older Telegram accounts)
+--    2) Self-referral strictly blocked (ID, telegram_id, and email)
+--    3) Immutable referred_by (once set, can never be overwritten)
+--    4) Pending on signup (0 bonus); Active + bonus only after 1st Gmail task
+--       is approved or Admin approves the referral manually
+-- ============================================================================
+
+-- Self-referral CHECK constraints
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'profiles_no_self_referral'
+  ) THEN
+    ALTER TABLE public.profiles
+      ADD CONSTRAINT profiles_no_self_referral
+      CHECK (referred_by IS NULL OR referred_by <> id);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'referrals_no_self_referral'
+  ) THEN
+    ALTER TABLE public.referrals
+      ADD CONSTRAINT referrals_no_self_referral
+      CHECK (referrer_id <> referred_user_id);
+  END IF;
+END $$;
+
+-- Protect referred_by from ever being overwritten or attached late
+CREATE OR REPLACE FUNCTION public.lock_profile_referred_by()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_ref_tg TEXT;
+  v_ref_email TEXT;
+BEGIN
+  -- Rule 3: Once referred_by is set, NEVER allow changing or clearing it
+  IF OLD.referred_by IS NOT NULL AND NEW.referred_by IS DISTINCT FROM OLD.referred_by THEN
+    NEW.referred_by := OLD.referred_by;
+    RETURN NEW;
+  END IF;
+
+  -- If attempting to set referred_by via UPDATE while it was NULL:
+  IF OLD.referred_by IS NULL AND NEW.referred_by IS NOT NULL THEN
+    -- Rule 2: Block self-referral by UUID
+    IF NEW.referred_by = NEW.id THEN
+      NEW.referred_by := NULL;
+      RETURN NEW;
+    END IF;
+
+    -- Rule 1: Telegram users can ONLY set referred_by during initial creation window
+    IF COALESCE(OLD.auth_provider, NEW.auth_provider, 'email') = 'telegram'
+       AND OLD.created_at IS NOT NULL
+       AND (NOW() - OLD.created_at) > INTERVAL '30 seconds' THEN
+      NEW.referred_by := NULL;
+      RETURN NEW;
+    END IF;
+
+    -- Rule 2: Block self-referral by matching telegram_id or email
+    SELECT telegram_id, email
+      INTO v_ref_tg, v_ref_email
+      FROM public.profiles
+     WHERE id = NEW.referred_by;
+
+    IF (NEW.telegram_id IS NOT NULL AND v_ref_tg IS NOT NULL AND TRIM(v_ref_tg) = TRIM(NEW.telegram_id))
+       OR (NEW.email IS NOT NULL AND v_ref_email IS NOT NULL AND LOWER(TRIM(v_ref_email)) = LOWER(TRIM(NEW.email))) THEN
+      NEW.referred_by := NULL;
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS trg_lock_profile_referred_by ON public.profiles;
+CREATE TRIGGER trg_lock_profile_referred_by
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.lock_profile_referred_by();
+
+-- Hardened signup referral trigger: Pending only (0 balance upfront), DO NOTHING on conflict
+CREATE OR REPLACE FUNCTION public.reward_referrer_on_signup()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_bonus NUMERIC(10,2);
+  v_ref_tg TEXT;
+  v_ref_email TEXT;
+BEGIN
+  IF NEW.referred_by IS NOT NULL AND NEW.referred_by <> NEW.id THEN
+    IF (TG_OP = 'INSERT') OR (TG_OP = 'UPDATE' AND OLD.referred_by IS NULL) THEN
+      SELECT telegram_id, email
+        INTO v_ref_tg, v_ref_email
+        FROM public.profiles
+       WHERE id = NEW.referred_by;
+
+      -- Ensure referrer exists and is not the same Telegram/email identity
+      IF FOUND
+         AND NOT (NEW.telegram_id IS NOT NULL AND v_ref_tg IS NOT NULL AND TRIM(v_ref_tg) = TRIM(NEW.telegram_id))
+         AND NOT (NEW.email IS NOT NULL AND v_ref_email IS NOT NULL AND LOWER(TRIM(v_ref_email)) = LOWER(TRIM(NEW.email))) THEN
+
+        SELECT COALESCE(referral_bonus, 5.00) INTO v_bonus
+          FROM public.system_settings
+         WHERE id = 1;
+
+        INSERT INTO public.referrals (referrer_id, referred_user_id, reward_amount, status, created_at, updated_at)
+        VALUES (NEW.referred_by, NEW.id, COALESCE(v_bonus, 5.00), 'Pending', NOW(), NOW())
+        ON CONFLICT (referred_user_id) DO NOTHING;
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS trigger_reward_referrer_on_signup ON public.profiles;
+CREATE TRIGGER trigger_reward_referrer_on_signup
+  AFTER INSERT OR UPDATE OF referred_by ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.reward_referrer_on_signup();
+
+-- Hardened add_referral RPC (prevents self-referral and late overwrites)
+CREATE OR REPLACE FUNCTION public.add_referral(p_referrer_id UUID, p_new_user_id UUID)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_bonus NUMERIC(10,2);
+  v_new_created_at TIMESTAMPTZ;
+  v_new_provider TEXT;
+  v_new_referred_by UUID;
+  v_new_tg TEXT;
+  v_new_email TEXT;
+  v_ref_tg TEXT;
+  v_ref_email TEXT;
+BEGIN
+  IF p_referrer_id IS NULL OR p_new_user_id IS NULL OR p_referrer_id = p_new_user_id THEN
+    RETURN;
+  END IF;
+
+  SELECT created_at, auth_provider, referred_by, telegram_id, email
+    INTO v_new_created_at, v_new_provider, v_new_referred_by, v_new_tg, v_new_email
+    FROM public.profiles
+   WHERE id = p_new_user_id;
+
+  IF NOT FOUND OR v_new_referred_by IS NOT NULL THEN
+    RETURN;
+  END IF;
+
+  -- Never attach referral to an existing Telegram account or older browser account
+  IF COALESCE(v_new_provider, 'email') = 'telegram'
+     OR (v_new_created_at IS NOT NULL AND (NOW() - v_new_created_at) > INTERVAL '10 minutes') THEN
+    RETURN;
+  END IF;
+
+  SELECT telegram_id, email
+    INTO v_ref_tg, v_ref_email
+    FROM public.profiles
+   WHERE id = p_referrer_id;
+
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  IF (v_new_tg IS NOT NULL AND v_ref_tg IS NOT NULL AND TRIM(v_new_tg) = TRIM(v_ref_tg))
+     OR (v_new_email IS NOT NULL AND v_ref_email IS NOT NULL AND LOWER(TRIM(v_new_email)) = LOWER(TRIM(v_ref_email))) THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.referrals WHERE referred_user_id = p_new_user_id
+  ) THEN
+    SELECT COALESCE(referral_bonus, 5.00) INTO v_bonus FROM public.system_settings WHERE id = 1;
+
+    UPDATE public.profiles
+       SET referred_by = p_referrer_id
+     WHERE id = p_new_user_id AND referred_by IS NULL;
+
+    INSERT INTO public.referrals (referrer_id, referred_user_id, reward_amount, status)
+    VALUES (p_referrer_id, p_new_user_id, COALESCE(v_bonus, 5.00), 'Pending')
+    ON CONFLICT (referred_user_id) DO NOTHING;
+  END IF;
+END;
+$$;
+
+-- Rule 4: Automatically activate Pending referral & pay bonus ONLY when referred user completes 1st Gmail task
+CREATE OR REPLACE FUNCTION public.activate_referral_on_gmail_approve()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_bonus NUMERIC(10,2);
+  v_referrer_id UUID;
+BEGIN
+  IF NEW.type = 'gmail' AND OLD.status = 'Pending' AND NEW.status = 'Approved' THEN
+    SELECT COALESCE(referral_bonus, 5.00) INTO v_bonus
+      FROM public.system_settings
+     WHERE id = 1;
+
+    -- Ensure Pending row exists if referred_by was recorded on profile
+    SELECT referred_by INTO v_referrer_id
+      FROM public.profiles
+     WHERE id = NEW.user_id;
+
+    IF v_referrer_id IS NOT NULL AND v_referrer_id <> NEW.user_id THEN
+      INSERT INTO public.referrals (referrer_id, referred_user_id, reward_amount, status, created_at, updated_at)
+      VALUES (v_referrer_id, NEW.user_id, COALESCE(v_bonus, 5.00), 'Pending', NOW(), NOW())
+      ON CONFLICT (referred_user_id) DO NOTHING;
+    END IF;
+
+    -- Transition Pending -> Active (trigger_referral_update credits referrer wallet atomically once)
+    UPDATE public.referrals
+       SET status = 'Active',
+           reward_amount = COALESCE(v_bonus, 5.00)
+     WHERE referred_user_id = NEW.user_id
+       AND status = 'Pending';
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS trg_activate_referral_on_gmail_approve ON public.submissions;
+CREATE TRIGGER trg_activate_referral_on_gmail_approve
+  AFTER UPDATE OF status ON public.submissions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.activate_referral_on_gmail_approve();
+

@@ -265,17 +265,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const resolvedRole = isAdminEmail(emailLower) ? 'admin' : (profileRow.role || 'user');
       const isVerifiedAdmin = resolvedRole === 'admin';
 
-      if (!profileRow.referred_by) {
+      const isRecentlyCreatedAccount = profileRow.created_at
+        ? (Date.now() - new Date(profileRow.created_at).getTime()) < 5 * 60 * 1000
+        : false;
+
+      if (
+        !profileRow.referred_by &&
+        profileRow.auth_provider !== 'telegram' &&
+        !isTelegramMiniAppEnv() &&
+        isRecentlyCreatedAccount
+      ) {
         const storedRef = localStorage.getItem('referred_by_code');
         if (storedRef) {
           try {
-            const { data: referrer } = await supabase.from('profiles').select('id').eq('referral_code', storedRef.toUpperCase().trim());
+            const { data: referrer } = await supabase
+              .from('profiles')
+              .select('id')
+              .eq('referral_code', storedRef.toUpperCase().trim());
             if (referrer && referrer.length > 0 && referrer[0].id !== userId) {
               const referrerId = referrer[0].id;
-              const { error: updateProfileErr } = await supabase.from('profiles').update({ referred_by: referrerId }).eq('id', userId);
+              const { error: updateProfileErr } = await supabase
+                .from('profiles')
+                .update({ referred_by: referrerId })
+                .eq('id', userId);
               if (!updateProfileErr) {
                 profileRow.referred_by = referrerId;
-                await supabase.from('referrals').insert({ referrer_id: referrerId, referred_user_id: userId, status: 'Pending' });
+                await supabase
+                  .from('referrals')
+                  .upsert(
+                    { referrer_id: referrerId, referred_user_id: userId, status: 'Pending' },
+                    { onConflict: 'referred_user_id', ignoreDuplicates: true }
+                  );
                 localStorage.removeItem('referred_by_code');
               }
             }
@@ -445,7 +465,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const startParam = getTelegramStartParam();
         const { data, error } = await withTimeout(
           supabase.functions.invoke('telegram-auth', {
-            body: { initData, startParam },
+            body: { initData, start_param: startParam, startParam },
           }),
           20000,
           'টেলিগ্রাম ভেরিফিকেশন টাইমআউট হয়েছে। আবার চেষ্টা করুন।'
@@ -591,7 +611,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const startParam = getTelegramStartParam();
       const { data, error } = await supabase.functions.invoke('telegram-auth', {
-        body: { initData, startParam },
+        body: { initData, start_param: startParam, startParam },
       });
 
       if (error) {
