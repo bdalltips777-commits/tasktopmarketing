@@ -116,9 +116,16 @@ CREATE TRIGGER on_auth_user_created
 --       is approved or Admin approves the referral manually
 -- ============================================================================
 
--- Self-referral CHECK constraints
+-- Clean up any accidental legacy self-referrals & add CHECK constraints
 DO $$
 BEGIN
+  UPDATE public.profiles
+     SET referred_by = NULL
+   WHERE referred_by = id;
+
+  DELETE FROM public.referrals
+   WHERE referrer_id = referred_user_id;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'profiles_no_self_referral'
   ) THEN

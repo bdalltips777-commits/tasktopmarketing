@@ -28,10 +28,12 @@ export default function Refer() {
       if (!user) return;
 
       // ডাটাবেস থেকে রেফারেল এবং ইউজারের নাম/ইমেইল একসাথে টানা (নিরাপদ উপায়ে)
+      let rows: any[] = [];
       const { data, error } = await supabase
         .from('referrals')
         .select(`
           id,
+          referred_user_id,
           status,
           created_at,
           profiles!referred_user_id (
@@ -44,17 +46,31 @@ export default function Refer() {
         .eq('referrer_id', user.id)
         .order('created_at', { ascending: false });
 
-      if (error) throw error;
+      if (!error && data) {
+        rows = data;
+      } else {
+        // Fallback to my_referrals_view if referrals join fails
+        const { data: viewData, error: viewError } = await supabase
+          .from('my_referrals_view')
+          .select('referral_id, referrer_id, referred_user_id, referral_status, created_at, referred_name, referred_email')
+          .eq('referrer_id', user.id)
+          .order('created_at', { ascending: false });
+
+        if (viewError) throw viewError;
+        rows = viewData || [];
+      }
 
       // ডেটা সেট করা
-      const uniqueReferrals = data?.filter((ref: any, index, self) => {
+      const uniqueReferrals = rows.filter((ref: any, index, self) => {
         const refProfile = Array.isArray(ref.profiles) ? ref.profiles[0] : ref.profiles;
-        return index === self.findIndex((t: any) => {
+        const refKey = ref.referred_user_id || refProfile?.email || ref.referred_email || ref.id || ref.referral_id || index;
+        return index === self.findIndex((t: any, tIdx) => {
           const tProfile = Array.isArray(t.profiles) ? t.profiles[0] : t.profiles;
-          return tProfile?.email === refProfile?.email;
+          const tKey = t.referred_user_id || tProfile?.email || t.referred_email || t.id || t.referral_id || tIdx;
+          return tKey === refKey;
         });
       });
-      setReferrals(uniqueReferrals || []);
+      setReferrals(uniqueReferrals);
     } catch (error) {
       console.error('Error fetching referrals:', error);
     } finally {
@@ -172,7 +188,8 @@ export default function Refer() {
                     ...ref,
                     profiles: profilesObj
                   };
-                  const email = resolvedRef.profiles?.email;
+                  const displayName = resolvedRef.profiles?.full_name || resolvedRef.referred_name || 'Unknown';
+                  const email = resolvedRef.profiles?.email || resolvedRef.referred_email;
                   let maskedEmail = 'Unknown';
                   if (email && email.includes('@')) {
                     const [localPart, domain] = email.split('@');
@@ -187,25 +204,49 @@ export default function Refer() {
                   const tgHandle = resolvedRef.profiles?.telegram_username
                     ? `@${resolvedRef.profiles.telegram_username}`
                     : 'Telegram User';
+
+                  const normalizedStatus = String(
+                    resolvedRef.referral_status || resolvedRef.status || ''
+                  ).trim().toLowerCase();
+                  const isCompleted =
+                    normalizedStatus === 'completed' || normalizedStatus === 'approved';
+                  const isPending =
+                    normalizedStatus === 'pending' || normalizedStatus === 'active';
+                  const isExpired =
+                    normalizedStatus === 'expired' || normalizedStatus === 'rejected';
+
                   return (
-                    <div key={i} className="flex justify-between items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 gap-2">
+                    <div key={resolvedRef.id || resolvedRef.referral_id || i} className="flex justify-between items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 gap-2">
                       <div className="flex flex-col gap-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-800 dark:text-slate-300 truncate">{resolvedRef.profiles?.full_name || 'Unknown'}</p>
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-300 truncate">{displayName}</p>
                         <p className="text-[11px] font-mono text-slate-500 truncate">
                           {isTgMember
                             ? tgHandle
                             : maskedEmail !== 'Unknown'
                               ? maskedEmail
-                              : resolvedRef.profiles?.email || 'Unknown'}
+                              : email || 'Unknown'}
                         </p>
                       </div>
                       <div className="shrink-0">
-                        {resolvedRef.status === 'Active' ? (
-                          <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20">এক্টিভ (Active)</span>
-                        ) : resolvedRef.status === 'Pending' ? (
-                          <span className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20">পেন্ডিং (Pending)</span>
+                        {isCompleted ? (
+                          <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20">
+                            সফল (Completed)
+                          </span>
+                        ) : isPending ? (
+                          <span
+                            title="প্রথম কাজ সম্পন্ন করার জন্য অপেক্ষমান"
+                            className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20"
+                          >
+                            অপেক্ষমান (Pending)
+                          </span>
+                        ) : isExpired ? (
+                          <span className="text-[10px] font-black text-rose-700 dark:text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-full border border-rose-500/20">
+                            ব্যর্থ (Expired)
+                          </span>
                         ) : (
-                          <span className="text-[10px] font-black text-rose-700 dark:text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-full border border-rose-500/20">ব্যর্থ (Expired)</span>
+                          <span className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20">
+                            অপেক্ষমান (Pending)
+                          </span>
                         )}
                       </div>
                     </div>
