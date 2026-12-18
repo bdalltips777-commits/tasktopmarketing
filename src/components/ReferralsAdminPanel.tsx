@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Users, CheckCircle2, XCircle, Loader2, Search, ShieldCheck, Mail, Send } from 'lucide-react';
+import { Users, CheckCircle2, XCircle, Loader2, Search, ShieldCheck, Mail, Send, Clock, RefreshCw } from 'lucide-react';
 import { formatDateTime } from '../lib/dateUtils';
 
-interface ReferralAdminRow {
+export interface ReferralAdminRow {
   id: string;
   referrer_id: string;
   referred_user_id: string;
   reward_amount: number;
-  status: 'Pending' | 'Active' | 'Expired';
+  status: string;
   created_at: string;
   referrer_name: string;
   referrer_email: string;
@@ -21,12 +21,22 @@ interface ReferralAdminRow {
   gmail_approved_count: number;
 }
 
+export type NormalizedReferralCategory = 'Pending' | 'Active' | 'Expired';
+
+export function normalizeReferralCategory(status: unknown): NormalizedReferralCategory {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'completed' || s === 'approved' || s === 'active') return 'Active';
+  if (s === 'expired' || s === 'rejected') return 'Expired';
+  return 'Pending';
+}
+
 interface ReferralsAdminPanelProps {
   referrals: ReferralAdminRow[];
   defaultBonus: number;
   onApproveReferral: (ref: ReferralAdminRow) => Promise<void>;
   onExpireReferral: (ref: ReferralAdminRow) => Promise<void>;
   actioningId: string | null;
+  onRefresh?: () => Promise<void> | void;
 }
 
 export default function ReferralsAdminPanel({
@@ -35,18 +45,21 @@ export default function ReferralsAdminPanel({
   onApproveReferral,
   onExpireReferral,
   actioningId,
+  onRefresh,
 }: ReferralsAdminPanelProps) {
-  const [statusFilter, setStatusFilter] = useState<'Pending' | 'Active' | 'Expired' | 'All'>('Pending');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Active' | 'Expired'>('All');
   const [search, setSearch] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   const counts = useMemo(() => {
     let pending = 0;
     let active = 0;
     let expired = 0;
     for (const r of referrals) {
-      if (r.status === 'Pending') pending++;
-      else if (r.status === 'Active') active++;
-      else if (r.status === 'Expired') expired++;
+      const cat = normalizeReferralCategory(r.status);
+      if (cat === 'Pending') pending++;
+      else if (cat === 'Active') active++;
+      else if (cat === 'Expired') expired++;
     }
     return { pending, active, expired, total: referrals.length };
   }, [referrals]);
@@ -54,7 +67,8 @@ export default function ReferralsAdminPanel({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return referrals.filter((r) => {
-      if (statusFilter !== 'All' && r.status !== statusFilter) return false;
+      const cat = normalizeReferralCategory(r.status);
+      if (statusFilter !== 'All' && cat !== statusFilter) return false;
       if (!q) return true;
       return (
         r.referrer_name.toLowerCase().includes(q) ||
@@ -63,10 +77,21 @@ export default function ReferralsAdminPanel({
         r.referred_name.toLowerCase().includes(q) ||
         r.referred_email.toLowerCase().includes(q) ||
         (r.referred_tg_username || '').toLowerCase().includes(q) ||
-        (r.referred_tg_id || '').toLowerCase().includes(q)
+        (r.referred_tg_id || '').toLowerCase().includes(q) ||
+        String(r.status || '').toLowerCase().includes(q)
       );
     });
   }, [referrals, statusFilter, search]);
+
+  const handleRefreshClick = async () => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -78,37 +103,58 @@ export default function ReferralsAdminPanel({
               Referral Verification &amp; Approval
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              নতুন ইউজার অন্তত ১টি Gmail কাজ কমপ্লিট করলে অটো-অ্যাপ্রুভ হবে, অথবা আপনি এখান থেকে সরাসরি ভেরিফাই করে বোনাস (৳{defaultBonus.toFixed(2)}) অ্যাপ্রুভ / বাতিল করতে পারবেন।
+              নতুন ইউজার অন্তত ১টি কাজ কমপ্লিট করলে অটো-অ্যাপ্রুভ/কমপ্লিটেড হবে, অথবা আপনি এখান থেকে সরাসরি ভেরিফাই করে বোনাস (৳{defaultBonus.toFixed(2)}) অ্যাপ্রুভ / বাতিল করতে পারবেন।
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs font-bold">
-            <span className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20">
-              Pending: {counts.pending}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+              Total: {counts.total}
             </span>
             <span className="px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-              Active: {counts.active}
+              Active / Completed: {counts.active}
+            </span>
+            <span className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20">
+              Pending: {counts.pending}
             </span>
             <span className="px-3 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20">
               Expired: {counts.expired}
             </span>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={handleRefreshClick}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 transition disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${refreshing ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            )}
           </div>
         </div>
 
         {/* Filters & Search */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-5">
           <div className="flex flex-wrap gap-2">
-            {(['Pending', 'Active', 'Expired', 'All'] as const).map((tab) => (
+            {(
+              [
+                { key: 'All', label: `All (${counts.total})` },
+                { key: 'Active', label: `Active / Completed (${counts.active})` },
+                { key: 'Pending', label: `Pending (${counts.pending})` },
+                { key: 'Expired', label: `Expired (${counts.expired})` },
+              ] as const
+            ).map((tab) => (
               <button
-                key={tab}
+                key={tab.key}
                 type="button"
-                onClick={() => setStatusFilter(tab)}
+                onClick={() => setStatusFilter(tab.key)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
-                  statusFilter === tab
+                  statusFilter === tab.key
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                     : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
                 }`}
               >
-                {tab}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -132,6 +178,11 @@ export default function ReferralsAdminPanel({
           <div className="space-y-3">
             {filtered.map((ref) => {
               const isActioning = actioningId === ref.id;
+              const category = normalizeReferralCategory(ref.status);
+              const rawStatusLower = String(ref.status || '').trim().toLowerCase();
+              const cleanReferrerTg = ref.referrer_tg_username?.replace(/^@/, '').trim();
+              const cleanReferredTg = ref.referred_tg_username?.replace(/^@/, '').trim();
+
               return (
                 <div
                   key={ref.id}
@@ -143,15 +194,21 @@ export default function ReferralsAdminPanel({
                       <span className="text-[10px] uppercase tracking-wider font-black text-indigo-400">
                         Referrer (বোনাস পাবে)
                       </span>
-                      <p className="text-sm font-bold text-white truncate">{ref.referrer_name}</p>
+                      <p className="text-sm font-bold text-white truncate">
+                        {ref.referrer_name && ref.referrer_name !== 'Unknown'
+                          ? ref.referrer_name
+                          : cleanReferrerTg
+                          ? `@${cleanReferrerTg}`
+                          : 'Unknown'}
+                      </p>
                       <p className="text-xs font-mono text-slate-400 truncate flex items-center gap-1.5">
-                        {ref.referrer_auth_provider === 'telegram' ? (
+                        {ref.referrer_auth_provider === 'telegram' || cleanReferrerTg ? (
                           <>
                             <Send className="w-3 h-3 text-sky-400 shrink-0" />
-                            <span>{ref.referrer_tg_username ? `@${ref.referrer_tg_username}` : ref.referrer_email}</span>
+                            <span>{cleanReferrerTg ? `@${cleanReferrerTg}` : ref.referrer_email}</span>
                           </>
                         ) : (
-                          <span>{ref.referrer_email}</span>
+                          <span>{ref.referrer_email || 'No email'}</span>
                         )}
                       </p>
                     </div>
@@ -161,28 +218,36 @@ export default function ReferralsAdminPanel({
                       <span className="text-[10px] uppercase tracking-wider font-black text-emerald-400">
                         Referred User (নতুন ইউজার)
                       </span>
-                      <p className="text-sm font-bold text-white truncate">{ref.referred_name}</p>
+                      <p className="text-sm font-bold text-white truncate">
+                        {ref.referred_name && ref.referred_name !== 'Unknown'
+                          ? ref.referred_name
+                          : cleanReferredTg
+                          ? `@${cleanReferredTg}`
+                          : 'Unknown'}
+                      </p>
                       <p className="text-xs font-mono text-slate-400 truncate flex items-center gap-1.5">
-                        {ref.referred_auth_provider === 'telegram' ? (
+                        {ref.referred_auth_provider === 'telegram' || cleanReferredTg ? (
                           <>
                             <Send className="w-3 h-3 text-sky-400 shrink-0" />
                             <span>
-                              {ref.referred_tg_username ? `@${ref.referred_tg_username}` : 'Telegram User'}
+                              {cleanReferredTg ? `@${cleanReferredTg}` : 'Telegram User'}
                               {ref.referred_tg_id ? ` (ID: ${ref.referred_tg_id})` : ''}
                             </span>
                           </>
                         ) : (
-                          <span>{ref.referred_email}</span>
+                          <span>{ref.referred_email || 'No email'}</span>
                         )}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                          ref.gmail_approved_count > 0
-                            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                            : 'bg-slate-900 text-slate-400 border-slate-700'
-                        }`}>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                            ref.gmail_approved_count > 0
+                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                              : 'bg-slate-900 text-slate-400 border-slate-700'
+                          }`}
+                        >
                           <Mail className="w-3 h-3" />
-                          Gmail Approved: {ref.gmail_approved_count}
+                          Tasks Approved: {ref.gmail_approved_count}
                         </span>
                         <span className="text-[10px] text-slate-500">{formatDateTime(ref.created_at)}</span>
                       </div>
@@ -195,8 +260,12 @@ export default function ReferralsAdminPanel({
                       ৳{Number(ref.reward_amount || defaultBonus).toFixed(2)}
                     </span>
 
-                    {ref.status === 'Pending' ? (
+                    {category === 'Pending' ? (
                       <>
+                        <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-xl">
+                          <Clock className="w-3.5 h-3.5" />
+                          Pending
+                        </span>
                         <button
                           type="button"
                           disabled={isActioning}
@@ -216,15 +285,19 @@ export default function ReferralsAdminPanel({
                           Reject Fake
                         </button>
                       </>
-                    ) : ref.status === 'Active' ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-xl">
+                    ) : category === 'Active' ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-xl capitalize">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        Active (Paid)
+                        {rawStatusLower === 'completed'
+                          ? 'Completed (Active)'
+                          : rawStatusLower === 'approved'
+                          ? 'Approved (Active)'
+                          : 'Active (Paid)'}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-rose-400 bg-rose-500/10 border border-rose-500/30 px-3 py-1.5 rounded-xl">
+                      <span className="inline-flex items-center gap-1 text-xs font-black text-rose-400 bg-rose-500/10 border border-rose-500/30 px-3 py-1.5 rounded-xl capitalize">
                         <XCircle className="w-3.5 h-3.5" />
-                        Expired
+                        {rawStatusLower === 'rejected' ? 'Rejected (Expired)' : 'Expired'}
                       </span>
                     )}
                   </div>

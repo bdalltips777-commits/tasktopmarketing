@@ -11,7 +11,7 @@ import WithdrawControlPanel from '../components/WithdrawControlPanel';
 import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
 import DepositAdminPanel from '../components/DepositAdminPanel';
 import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
-import ReferralsAdminPanel from '../components/ReferralsAdminPanel';
+import ReferralsAdminPanel, { normalizeReferralCategory } from '../components/ReferralsAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -128,7 +128,7 @@ export default function Admin() {
 
   // User Management extra states
   const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [userSortBy, setUserSortBy] = useState<'newest' | 'oldest' | 'balance_high' | 'balance_low' | 'jobs_high' | 'blocked_first'>('newest');
+  const [userSortBy, setUserSortBy] = useState<'newest' | 'oldest' | 'balance_high' | 'balance_low' | 'jobs_high' | 'referrals_high' | 'blocked_first'>('newest');
   const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState<number>(50);
@@ -484,7 +484,7 @@ export default function Admin() {
       }
 
       // Fetch all users bypassing the 1000 limit
-      await fetchAllUsersData();
+      const loadedUsers = await fetchAllUsersData();
 
       const { data: jobsResponse } = await supabase.from('micro_jobs').select('*').order('created_at', { ascending: false });
       if (jobsResponse) setMicroJobs(jobsResponse);
@@ -527,48 +527,7 @@ export default function Admin() {
         }
       } catch {}
 
-      try {
-        const { data: allRefs, error: refErr } = await supabase
-          .from('referrals')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!refErr && allRefs) {
-          const { data: allProfs } = await supabase
-            .from('profiles')
-            .select('id, full_name, email, telegram_id, telegram_username, auth_provider');
-          const profById = new Map((allProfs || []).map((p: any) => [p.id, p]));
-          const gmailApprovedByUser = new Map<string, number>();
-          mappedSubs.forEach((s: any) => {
-            if (s.type === 'gmail' && s.status === 'Approved') {
-              gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
-            }
-          });
-          setReferralsList(
-            allRefs.map((r: any) => {
-              const referrer = profById.get(r.referrer_id);
-              const referred = profById.get(r.referred_user_id);
-              return {
-                id: r.id,
-                referrer_id: r.referrer_id,
-                referred_user_id: r.referred_user_id,
-                reward_amount: Number(r.reward_amount || sData?.referral_bonus || 5.0),
-                status: r.status || 'Pending',
-                created_at: r.created_at,
-                referrer_name: referrer?.full_name || 'Unknown',
-                referrer_email: referrer?.email || '',
-                referrer_tg_username: referrer?.telegram_username || null,
-                referrer_auth_provider: referrer?.auth_provider || 'email',
-                referred_name: referred?.full_name || 'Unknown',
-                referred_email: referred?.email || '',
-                referred_tg_username: referred?.telegram_username || null,
-                referred_tg_id: referred?.telegram_id || null,
-                referred_auth_provider: referred?.auth_provider || 'email',
-                gmail_approved_count: gmailApprovedByUser.get(r.referred_user_id) || 0,
-              };
-            })
-          );
-        }
-      } catch {}
+      await fetchReferralsData(loadedUsers, mappedSubs, Number(sData?.referral_bonus || 5.0));
     } catch (e) {
       console.error('Error fetching admin data:', e);
     } finally {
@@ -576,20 +535,109 @@ export default function Admin() {
     }
   };
 
+  const fetchReferralsData = async (
+    providedUsers?: any[],
+    providedSubs?: any[],
+    bonusFallback?: number
+  ) => {
+    try {
+      const bonusVal = Number(bonusFallback ?? settings?.referral_bonus ?? 5.0);
+      const userSource = providedUsers && providedUsers.length > 0 ? providedUsers : usersData;
+      const profById = new Map((userSource || []).map((p: any) => [p.id, p]));
+
+      // Query public.referrals directly with referrer & referred profile joins
+      let allRefs: any[] | null = null;
+      const { data: joinedRefs, error: refErr } = await supabase
+        .from('referrals')
+        .select(`
+          *,
+          referrer:profiles!referrer_id(id, full_name, email, telegram_username, telegram_id, auth_provider),
+          referred:profiles!referred_user_id(id, full_name, email, telegram_username, telegram_id, auth_provider)
+        `)
+        .order('created_at', { ascending: false });
+
+      if (!refErr && joinedRefs) {
+        allRefs = joinedRefs;
+      } else {
+        // Fallback if FK relation names differ in schema cache
+        const { data: rawRefs, error: rawRefErr } = await supabase
+          .from('referrals')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!rawRefErr && rawRefs) {
+          allRefs = rawRefs;
+        } else if (refErr) {
+          console.error('Error fetching referrals:', refErr);
+        }
+      }
+
+      if (allRefs) {
+        const subSource = providedSubs || submissions;
+        const gmailApprovedByUser = new Map<string, number>();
+        subSource.forEach((s: any) => {
+          if (s.status === 'Approved') {
+            gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
+          }
+        });
+
+        setReferralsList(
+          allRefs.map((r: any) => {
+            const joinedReferrer = Array.isArray(r.referrer) ? r.referrer[0] : r.referrer;
+            const joinedReferred = Array.isArray(r.referred) ? r.referred[0] : r.referred;
+            const referrer = joinedReferrer || profById.get(r.referrer_id);
+            const referred = joinedReferred || profById.get(r.referred_user_id);
+
+            return {
+              id: r.id,
+              referrer_id: r.referrer_id,
+              referred_user_id: r.referred_user_id,
+              reward_amount: Number(r.reward_amount || bonusVal),
+              status: r.status ?? r.referral_status ?? 'pending',
+              created_at: r.created_at,
+              referrer_name: referrer?.full_name || 'Unknown',
+              referrer_email: referrer?.email || '',
+              referrer_tg_username: referrer?.telegram_username || null,
+              referrer_auth_provider: referrer?.auth_provider || 'email',
+              referred_name: referred?.full_name || 'Unknown',
+              referred_email: referred?.email || '',
+              referred_tg_username: referred?.telegram_username || null,
+              referred_tg_id: referred?.telegram_id || null,
+              referred_auth_provider: referred?.auth_provider || 'email',
+              gmail_approved_count: gmailApprovedByUser.get(r.referred_user_id) || 0,
+            };
+          })
+        );
+      }
+    } catch (err) {
+      console.error('Error loading referrals:', err);
+    }
+  };
+
   const handleApproveReferral = async (refRow: any) => {
     setActioningId(refRow.id);
     try {
       const exactBonus = Number(settings?.referral_bonus || refRow.reward_amount || 5.0);
-      const { error } = await supabase
+      let nextStatus = 'completed';
+      let { error } = await supabase
         .from('referrals')
-        .update({ status: 'Active', reward_amount: exactBonus })
+        .update({ status: nextStatus, reward_amount: exactBonus })
         .eq('id', refRow.id)
-        .eq('status', 'Pending');
+        .in('status', ['Pending', 'pending']);
+
+      if (error && (error.code === '23514' || error.message?.toLowerCase().includes('check'))) {
+        nextStatus = 'Active';
+        const retry = await supabase
+          .from('referrals')
+          .update({ status: nextStatus, reward_amount: exactBonus })
+          .eq('id', refRow.id)
+          .in('status', ['Pending', 'pending']);
+        error = retry.error;
+      }
 
       if (error) throw new Error(error.message);
 
       setReferralsList((prev) =>
-        prev.map((r) => (r.id === refRow.id ? { ...r, status: 'Active', reward_amount: exactBonus } : r))
+        prev.map((r) => (r.id === refRow.id ? { ...r, status: nextStatus, reward_amount: exactBonus } : r))
       );
       showToast(`রেফারেল অ্যাপ্রুভ হয়েছে এবং ৳${exactBonus.toFixed(2)} বোনাস যুক্ত হয়েছে!`, 'success');
     } catch (err: any) {
@@ -602,16 +650,27 @@ export default function Admin() {
   const handleExpireReferral = async (refRow: any) => {
     setActioningId(refRow.id);
     try {
-      const { error } = await supabase
+      let nextStatus = 'expired';
+      let { error } = await supabase
         .from('referrals')
-        .update({ status: 'Expired' })
+        .update({ status: nextStatus })
         .eq('id', refRow.id)
-        .eq('status', 'Pending');
+        .in('status', ['Pending', 'pending']);
+
+      if (error && (error.code === '23514' || error.message?.toLowerCase().includes('check'))) {
+        nextStatus = 'Expired';
+        const retry = await supabase
+          .from('referrals')
+          .update({ status: nextStatus })
+          .eq('id', refRow.id)
+          .in('status', ['Pending', 'pending']);
+        error = retry.error;
+      }
 
       if (error) throw new Error(error.message);
 
       setReferralsList((prev) =>
-        prev.map((r) => (r.id === refRow.id ? { ...r, status: 'Expired' } : r))
+        prev.map((r) => (r.id === refRow.id ? { ...r, status: nextStatus } : r))
       );
       showToast('রেফারেল বাতিল (Expired) করা হয়েছে।', 'success');
     } catch (err: any) {
@@ -1143,14 +1202,14 @@ export default function Admin() {
             reward_amount: exactBonus,
           })
           .eq('referred_user_id', submission.user_id)
-          .eq('status', 'Pending');
+          .in('status', ['Pending', 'pending']);
 
         if (updateError) {
           console.error('Failed to update referral to Active:', updateError);
         } else {
           setReferralsList((prev) =>
             prev.map((r) =>
-              r.referred_user_id === submission.user_id && r.status === 'Pending'
+              r.referred_user_id === submission.user_id && normalizeReferralCategory(r.status) === 'Pending'
                 ? { ...r, status: 'Active', reward_amount: exactBonus, gmail_approved_count: (r.gmail_approved_count || 0) + 1 }
                 : r
             )
@@ -1162,7 +1221,7 @@ export default function Admin() {
             r.referred_user_id === submission.user_id
               ? {
                   ...r,
-                  status: r.status === 'Pending' ? 'Active' : r.status,
+                  status: normalizeReferralCategory(r.status) === 'Pending' ? 'Active' : r.status,
                   gmail_approved_count: (r.gmail_approved_count || 0) + 1,
                 }
               : r
@@ -1262,14 +1321,14 @@ export default function Admin() {
           .from('referrals')
           .update({ status: 'Expired' })
           .eq('referred_user_id', submission.user_id)
-          .eq('status', 'Pending');
+          .in('status', ['Pending', 'pending']);
 
         if (updateError) {
           console.error('Failed to update referral to Expired:', updateError);
         } else {
           setReferralsList((prev) =>
             prev.map((r) =>
-              r.referred_user_id === submission.user_id && r.status === 'Pending'
+              r.referred_user_id === submission.user_id && normalizeReferralCategory(r.status) === 'Pending'
                 ? { ...r, status: 'Expired' }
                 : r
             )
@@ -1520,9 +1579,28 @@ export default function Admin() {
     }
   };
 
+  // Map per-user referral counts (case-insensitive: completed/approved/active = Active; pending = Pending)
+  const referralCountsByUser = React.useMemo(() => {
+    const map: Record<string, { active: number; pending: number; expired: number; total: number }> = {};
+    for (const r of referralsList) {
+      const uid = r.referrer_id;
+      if (!uid) continue;
+      if (!map[uid]) {
+        map[uid] = { active: 0, pending: 0, expired: 0, total: 0 };
+      }
+      const cat = normalizeReferralCategory(r.status);
+      map[uid].total += 1;
+      if (cat === 'Active') map[uid].active += 1;
+      else if (cat === 'Pending') map[uid].pending += 1;
+      else if (cat === 'Expired') map[uid].expired += 1;
+    }
+    return map;
+  }, [referralsList]);
+
   const handleViewDetails = (usr: any) => {
     const userSubmissions = submissions.filter(s => s.user_id === usr.id);
     const userWithdrawals = withdrawals.filter(w => w.user_id === usr.id);
+    const refStats = referralCountsByUser[usr.id] || { active: 0, pending: 0, expired: 0, total: 0 };
     
     // Calculate stats
     const totalSubmissions = userSubmissions.length;
@@ -1546,6 +1624,9 @@ export default function Admin() {
       totalWithdrawals,
       approvedWithdrawals,
       totalWithdrawnAmount,
+      activeReferrals: refStats.active,
+      pendingReferrals: refStats.pending,
+      totalReferrals: refStats.total,
       createdAt: usr.created_at
     });
   };
@@ -1589,16 +1670,17 @@ export default function Admin() {
       list = list.filter(u => u.is_blocked);
     }
 
-    // Search query across email, full_name, phone_number, last_ip, and id
+    // Search query across email, full_name, phone_number, telegram_username, last_ip, and id
     if (userSearchQuery.trim()) {
       const q = userSearchQuery.toLowerCase().trim();
       list = list.filter(usr => {
         const email = (usr.email || '').toLowerCase();
         const name = (usr.full_name || '').toLowerCase();
         const phone = (usr.phone_number || '').toLowerCase();
+        const tgUser = (usr.telegram_username || '').toLowerCase();
         const ip = (usr.last_ip || '').toLowerCase();
         const id = (usr.id || '').toLowerCase();
-        return email.includes(q) || name.includes(q) || phone.includes(q) || ip.includes(q) || id.includes(q);
+        return email.includes(q) || name.includes(q) || phone.includes(q) || tgUser.includes(q) || ip.includes(q) || id.includes(q);
       });
     }
 
@@ -1612,6 +1694,11 @@ export default function Admin() {
         const aJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === a.id).length;
         const bJobs = submissions.filter(s => s.status === 'Approved' && s.user_id === b.id).length;
         return bJobs - aJobs;
+      } else if (userSortBy === 'referrals_high') {
+        const aRefs = referralCountsByUser[a.id]?.active || 0;
+        const bRefs = referralCountsByUser[b.id]?.active || 0;
+        if (bRefs !== aRefs) return bRefs - aRefs;
+        return (referralCountsByUser[b.id]?.pending || 0) - (referralCountsByUser[a.id]?.pending || 0);
       } else if (userSortBy === 'oldest') {
         return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       } else if (userSortBy === 'blocked_first') {
@@ -1624,7 +1711,7 @@ export default function Admin() {
     });
 
     return list;
-  }, [usersData, userStatusFilter, userSearchQuery, userSortBy, submissions]);
+  }, [usersData, userStatusFilter, userSearchQuery, userSortBy, submissions, referralCountsByUser]);
 
   const totalUsersCount = processedUsers.length;
   const isAllPages = userPageSize >= 999999;
@@ -1842,7 +1929,7 @@ export default function Admin() {
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
   const pendingDepositsCount = deposits.filter(d => d.status === 'Pending').length;
   const pendingVerificationFeesCount = verificationFeeRequests.filter(v => v.status === 'Pending').length;
-  const pendingReferralsCount = referralsList.filter(r => r.status === 'Pending').length;
+  const pendingReferralsCount = referralsList.filter(r => normalizeReferralCategory(r.status) === 'Pending').length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
@@ -2896,6 +2983,7 @@ export default function Admin() {
                     <option value="balance_high">Sort: Highest Balance</option>
                     <option value="balance_low">Sort: Lowest Balance</option>
                     <option value="jobs_high">Sort: Most Completed Jobs</option>
+                    <option value="referrals_high">Sort: Most Active Referrals</option>
                     <option value="blocked_first">Sort: Blocked First</option>
                   </select>
 
@@ -2960,12 +3048,15 @@ export default function Admin() {
                       <th className="p-4 font-bold">Contact</th>
                       <th className="p-4 font-bold">IP Address</th>
                       <th className="p-4 font-bold">Wallet Balance</th>
+                      <th className="p-4 font-bold">Referrals</th>
                       <th className="p-4 font-bold">Status</th>
                       <th className="p-4 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/50">
-                    {paginatedUsers.map((usr) => (
+                    {paginatedUsers.map((usr) => {
+                      const refStats = referralCountsByUser[usr.id] || { active: 0, pending: 0, expired: 0, total: 0 };
+                      return (
                       <tr key={usr.id} className="hover:bg-slate-800/20 transition">
                         <td className="p-4">
                           <div className="flex items-center gap-3">
@@ -3022,6 +3113,18 @@ export default function Admin() {
                           >
                             ৳{usr.wallet_balance}
                           </span>
+                        </td>
+                        <td className="p-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                              {refStats.active} Active
+                            </span>
+                            {refStats.pending > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                                {refStats.pending} Pending
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-4">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -3105,7 +3208,8 @@ export default function Admin() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
 
@@ -4044,6 +4148,7 @@ export default function Admin() {
             onApproveReferral={handleApproveReferral}
             onExpireReferral={handleExpireReferral}
             actioningId={actioningId}
+            onRefresh={() => fetchReferralsData()}
           />
         )}
 
@@ -4216,6 +4321,17 @@ export default function Admin() {
                 <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
                   <span className="text-xs font-bold text-slate-400">Total Paid</span>
                   <span className="text-sm font-black text-indigo-400">৳{viewingUserDetails.totalWithdrawnAmount}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/20 flex justify-between items-center">
+                  <span className="text-xs font-bold text-emerald-300">Active Referrals</span>
+                  <span className="text-sm font-black text-emerald-400">{viewingUserDetails.activeReferrals || 0}</span>
+                </div>
+                <div className="bg-amber-500/10 p-3.5 rounded-xl border border-amber-500/20 flex justify-between items-center">
+                  <span className="text-xs font-bold text-amber-300">Pending Referrals</span>
+                  <span className="text-sm font-black text-amber-400">{viewingUserDetails.pendingReferrals || 0}</span>
                 </div>
               </div>
             </div>

@@ -13,8 +13,6 @@ interface LeaderboardRow {
   active_referrals: number;
 }
 
-const ACTIVE_REFERRAL_STATUSES = new Set(['completed', 'approved', 'active']);
-
 export default function Leaderboard() {
   const { profile } = useAuth();
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
@@ -30,101 +28,34 @@ export default function Leaderboard() {
     setError('');
 
     try {
-      // Primary source: Supabase view `referral_leaderboard`
-      const { data: viewData, error: viewError } = await supabase
+      // Fetch directly from the Supabase view `referral_leaderboard`
+      // (Bypasses RLS restrictions on client-side `referrals` queries for other users)
+      const { data, error: viewError } = await supabase
         .from('referral_leaderboard')
         .select('user_id, full_name, telegram_username, auth_provider, active_referrals')
-        .gte('active_referrals', 1)
+        .gt('active_referrals', 0)
         .order('active_referrals', { ascending: false });
 
-      if (!viewError && Array.isArray(viewData)) {
-        const cleaned = viewData
-          .map((row: any) => ({
-            user_id: String(row.user_id || ''),
-            full_name: row.full_name ?? null,
-            telegram_username: row.telegram_username ?? null,
-            auth_provider: row.auth_provider ?? null,
-            active_referrals: Number(row.active_referrals || 0),
-          }))
-          .filter((row) => Boolean(row.user_id) && row.active_referrals >= 1)
-          .sort((a, b) => b.active_referrals - a.active_referrals);
-
-        setLeaders(cleaned);
-        return;
-      }
-
-      // Fallback ONLY if the `referral_leaderboard` view is not created yet
-      const isMissingView =
-        viewError &&
-        (viewError.code === '42P01' ||
-          viewError.code === 'PGRST205' ||
-          viewError.message?.toLowerCase().includes('referral_leaderboard') ||
-          viewError.message?.toLowerCase().includes('schema cache'));
-
-      if (!isMissingView && viewError) {
+      if (viewError) {
         throw viewError;
       }
 
-      const { data: settingsData } = await supabase
-        .from('leaderboard_settings')
-        .select('last_reset_at')
-        .maybeSingle();
-
-      const resetTime = settingsData?.last_reset_at || '2000-01-01T00:00:00Z';
-
-      const { data: referralsData, error: refError } = await supabase
-        .from('referrals')
-        .select('referrer_id, status, created_at')
-        .gte('created_at', resetTime);
-
-      if (refError) throw refError;
-
-      const counts: Record<string, number> = {};
-      (referralsData || []).forEach((ref: any) => {
-        const normalizedStatus = String(ref.status || '').trim().toLowerCase();
-        // Pending referrals NEVER count as active referrals
-        if (!ACTIVE_REFERRAL_STATUSES.has(normalizedStatus)) return;
-        if (!ref.referrer_id) return;
-        counts[ref.referrer_id] = (counts[ref.referrer_id] || 0) + 1;
-      });
-
-      const qualifiedUserIds = Object.keys(counts).filter((id) => counts[id] >= 1);
-
-      if (qualifiedUserIds.length === 0) {
-        setLeaders([]);
-        return;
-      }
-
-      const { data: profilesData, error: profError } = await supabase
-        .from('profiles')
-        .select('id, full_name, telegram_username, auth_provider')
-        .in('id', qualifiedUserIds);
-
-      if (profError) throw profError;
-
-      const profileMap = new Map<string, any>();
-      (profilesData || []).forEach((p: any) => {
-        profileMap.set(p.id, p);
-      });
-
-      const fallbackLeaders: LeaderboardRow[] = qualifiedUserIds
-        .map((uid) => {
-          const p = profileMap.get(uid);
-          return {
-            user_id: uid,
-            full_name: p?.full_name ?? null,
-            telegram_username: p?.telegram_username ?? null,
-            auth_provider: p?.auth_provider ?? null,
-            active_referrals: counts[uid] || 0,
-          };
-        })
-        .filter((row) => row.active_referrals >= 1)
+      const qualifiedLeaders: LeaderboardRow[] = (data || [])
+        .map((row: any) => ({
+          user_id: String(row.user_id || ''),
+          full_name: row.full_name ?? null,
+          telegram_username: row.telegram_username ?? null,
+          auth_provider: row.auth_provider ?? null,
+          active_referrals: Number(row.active_referrals || 0),
+        }))
+        .filter((row) => Boolean(row.user_id) && row.active_referrals >= 1)
         .sort((a, b) => b.active_referrals - a.active_referrals);
 
-      setLeaders(fallbackLeaders);
+      setLeaders(qualifiedLeaders);
     } catch (e: any) {
-      console.error('Error fetching leaderboard', e);
+      console.error('Error fetching leaderboard:', e);
       setError(e?.message || 'লিডারবোর্ড লোড করতে সমস্যা হয়েছে।');
+      setLeaders([]);
     } finally {
       setLoading(false);
     }
@@ -334,7 +265,7 @@ export default function Leaderboard() {
                           </span>
                         )}
                       </div>
-                      {leader.auth_provider === 'telegram' && cleanUsername && (
+                      {cleanUsername && (leader.auth_provider === 'telegram' || leader.full_name?.trim()) && (
                         <p className="text-xs font-bold text-sky-600 dark:text-sky-400 truncate mt-0.5">
                           @{cleanUsername}
                         </p>
