@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Briefcase,
@@ -39,7 +39,7 @@ const DEFAULT_SETTINGS: LandingSettings = {
 };
 
 export default function Landing() {
-  const { user } = useAuth();
+  const { user, isTelegramMiniApp } = useAuth();
   const [searchParams] = useSearchParams();
   const [settings, setSettings] = useState<LandingSettings>(DEFAULT_SETTINGS);
 
@@ -81,6 +81,10 @@ export default function Landing() {
       active = false;
     };
   }, [refParam]);
+
+  if (isTelegramMiniApp) {
+    return <Navigate to="/" replace />;
+  }
 
   const formatTaka = (value: number) => {
     const num = Number(value || 0);

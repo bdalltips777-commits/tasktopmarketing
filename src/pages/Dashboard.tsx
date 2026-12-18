@@ -10,7 +10,7 @@ import ThemeToggleButton from '../components/ThemeToggleButton';
 import PanelModeSwitch from '../components/PanelModeSwitch';
 
 export default function Dashboard() {
-  const { user, profile, loading: authLoading, authError, refreshProfile, logout } = useAuth();
+  const { user, profile, isTelegramMiniApp, loading: authLoading, authError, refreshProfile, logout } = useAuth();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState<any>({
@@ -356,8 +356,15 @@ export default function Dashboard() {
           <ThemeToggleButton variant="header" />
           <SiteMenu
             userName={profile?.fullName || 'ইউজার'}
-            userEmail={profile?.email || user?.email || ''}
+            userEmail={
+              profile?.authProvider === 'telegram'
+                ? profile.telegramUsername
+                  ? `@${profile.telegramUsername}`
+                  : 'Telegram User'
+                : profile?.email || user?.email || ''
+            }
             balance={profile?.balance || 0}
+            hideLogout={isTelegramMiniApp}
             onLogout={logout}
           />
         </div>

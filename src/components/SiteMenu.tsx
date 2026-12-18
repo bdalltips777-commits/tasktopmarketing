@@ -26,6 +26,7 @@ interface SiteMenuProps {
   userName?: string;
   userEmail?: string;
   balance?: number;
+  hideLogout?: boolean;
   onLogout: () => Promise<void> | void;
 }
 
@@ -33,6 +34,7 @@ export default function SiteMenu({
   userName = 'ইউজার',
   userEmail = '',
   balance = 0,
+  hideLogout = false,
   onLogout,
 }: SiteMenuProps) {
   const [open, setOpen] = useState(false);
@@ -247,17 +249,19 @@ export default function SiteMenu({
               {/* Compact Theme Switcher & Logout Footer */}
               <div className="p-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 shrink-0 space-y-1.5">
                 <ThemeToggleButton variant="menu" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onLogout();
-                  }}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-600 border border-rose-200 dark:bg-rose-500/15 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:text-white font-black text-[11px] flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Logout
-                </button>
+                {!hideLogout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-600 border border-rose-200 dark:bg-rose-500/15 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:text-white font-black text-[11px] flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Logout
+                  </button>
+                )}
               </div>
             </motion.aside>
           </div>

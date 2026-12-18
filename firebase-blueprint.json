@@ -1,67 +1,387 @@
 {
   "entities": {
     "User": {
-      "title": "User Profile",
-      "description": "User profile with roles and balances.",
+      "title": "User",
+      "description": "Hybrid Telegram Mini App or Email user account for tasktopmarketing.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "fullName": { "type": "string" },
-        "email": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "user"] },
-        "balance": { "type": "number" },
-        "referralCode": { "type": "string" },
-        "referredBy": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "uid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authType": {
+          "type": "string",
+          "enum": ["telegram", "email"]
+        },
+        "telegramId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "balance": {
+          "type": "number"
+        },
+        "todayEarning": {
+          "type": "number"
+        },
+        "totalEarned": {
+          "type": "number"
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "referralCount": {
+          "type": "number"
+        },
+        "referredBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastActive": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["id", "email", "role", "balance"]
+      "required": [
+        "uid",
+        "authUid",
+        "authType",
+        "telegramId",
+        "name",
+        "username",
+        "email",
+        "balance",
+        "todayEarning",
+        "totalEarned",
+        "referralCode",
+        "referralCount",
+        "referredBy",
+        "createdAt",
+        "lastActive"
+      ]
     },
-    "SystemSettings": {
-      "title": "System Settings",
-      "description": "Global settings.",
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Public referral code index mapping referral codes to user UIDs without exposing user PII.",
       "type": "object",
       "properties": {
-        "accountActivationFee": { "type": "number" },
-        "referralBonus": { "type": "number" },
-        "gmailSellPrice": { "type": "number" },
-        "gmailTargetPassword": { "type": "string" },
-        "fbSellPrice": { "type": "number" },
-        "fbTargetPassword": { "type": "string" },
-        "fbStatus": { "type": "boolean" },
-        "igSellPrice": { "type": "number" },
-        "igTargetPassword": { "type": "string" },
-        "igStatus": { "type": "boolean" },
-        "referralDomain": { "type": "string" },
-        "bannerUrl": { "type": "string" }
-      }
-    },
-    "Submission": {
-      "title": "Account Submission",
-      "description": "Submitted account details.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "type": { "type": "string", "enum": ["gmail_sell", "fb_sell", "ig_sell"] },
-        "submittedData": { "type": "object" },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "createdAt": { "type": "string" }
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerAuthUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "type", "submittedData", "status"]
+      "required": ["code", "ownerUid", "ownerAuthUid", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Verified referral event linking an invited user to their referrer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerAuthUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredAuthUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rewardAmount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "referrerUid",
+        "referrerAuthUid",
+        "referredUid",
+        "referredAuthUid",
+        "referredName",
+        "rewardAmount",
+        "createdAt"
+      ]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Marketing or micro-job task published by admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["social", "video", "website", "app"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000
+        },
+        "reward": {
+          "type": "number"
+        },
+        "actionUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "estimatedTime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "description",
+        "instructions",
+        "reward",
+        "actionUrl",
+        "estimatedTime",
+        "active",
+        "createdAt"
+      ]
+    },
+    "TaskSubmission": {
+      "title": "TaskSubmission",
+      "description": "User proof submission for a marketing task.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userAuthUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "taskTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "reward": {
+          "type": "number"
+        },
+        "proofNote": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userUid",
+        "userAuthUid",
+        "taskId",
+        "taskTitle",
+        "reward",
+        "proofNote",
+        "status",
+        "createdAt"
+      ]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "User payout withdrawal request.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userAuthUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bKash", "Nagad", "Rocket", "USDT"]
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userUid",
+        "userAuthUid",
+        "method",
+        "accountNumber",
+        "amount",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
     "users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
-      "description": "Users"
+      "description": "Hybrid Telegram (tg_<telegramId>) and Email user accounts with balances and referral stats."
     },
-    "systemSettings/global": {
-      "schema": { "$ref": "#/entities/SystemSettings" },
-      "description": "Global settings"
+    "referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Public code-to-UID lookup table for safe referral validation without reading user PII."
     },
-    "submissions/{submissionId}": {
-      "schema": { "$ref": "#/entities/Submission" },
-      "description": "Account submissions"
+    "referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Immutable referral audit records keyed by referred user's auth UID."
+    },
+    "tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Available earning tasks managed by admin."
+    },
+    "taskSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TaskSubmission" },
+      "description": "User-submitted task proofs and approval statuses."
+    },
+    "withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "User withdrawal requests and payout statuses."
     }
   }
 }

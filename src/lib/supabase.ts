@@ -2,13 +2,14 @@ import { createClient } from '@supabase/supabase-js';
 
 const env = (import.meta as any).env || {};
 
-const supabaseUrl = env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co';
-const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key';
+const supabaseUrl = String(env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co').trim();
+const supabaseAnonKey = String(env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key').trim();
 
 export const isSupabaseConfigured = Boolean(
   env.VITE_SUPABASE_URL &&
   env.VITE_SUPABASE_ANON_KEY &&
-  !String(env.VITE_SUPABASE_URL).includes('placeholder.supabase.co')
+  !supabaseUrl.includes('placeholder.supabase.co') &&
+  !supabaseUrl.includes('YOUR_PROJECT_REF')
 );
 
 if (!isSupabaseConfigured) {
@@ -17,4 +18,10 @@ if (!isSupabaseConfigured) {
   );
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});

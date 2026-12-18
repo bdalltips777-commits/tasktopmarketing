@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { Loader2 } from 'lucide-react';
 
 export function ProtectedRoute({ requireAdmin = false }: { requireAdmin?: boolean }) {
-  const { user, profile, isAdmin, panelMode, loading, authError } = useAuth();
+  const { user, profile, isAdmin, isTelegramMiniApp, panelMode, loading, authError } = useAuth();
 
   if (loading || (user && !profile && !authError)) {
     return (
@@ -23,7 +23,7 @@ export function ProtectedRoute({ requireAdmin = false }: { requireAdmin?: boolea
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={isTelegramMiniApp ? '/' : '/login'} replace />;
   }
 
   // Keep Admin Panel completely separate: while in Admin mode, stay on Admin Panel until switched to User mode

@@ -155,10 +155,16 @@ export default function Profile() {
                  <div className="absolute inset-0 bg-white/10 dark:bg-white/5"></div>
               </div>
               <h2 className="text-2xl font-black text-slate-900 dark:text-white">{profile?.fullName}</h2>
-              <p className="text-slate-500 dark:text-slate-400 font-bold text-xs mt-0.5 break-all">{profile?.email}</p>
+              <p className="text-slate-500 dark:text-slate-400 font-bold text-xs mt-0.5 break-all">
+                {profile?.authProvider === 'telegram'
+                  ? profile.telegramUsername
+                    ? `@${profile.telegramUsername}`
+                    : `Telegram ID: ${profile.telegramId || 'Connected'}`
+                  : profile?.email}
+              </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <span className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider">
-                  Member
+                  {profile?.authProvider === 'telegram' ? 'Telegram Member' : 'Member'}
                 </span>
                 {profile?.isVerified && (
                   <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 px-3 py-1 rounded-full text-[10px] font-black">
@@ -305,7 +311,9 @@ export default function Profile() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-2">Email Address</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-2">
+                  {profile?.authProvider === 'telegram' ? 'Telegram Account' : 'Email Address'}
+                </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
                     <Mail className="w-5 h-5" />
@@ -313,7 +321,13 @@ export default function Profile() {
                   <input 
                     type="text" 
                     readOnly 
-                    value={profile?.email || ''} 
+                    value={
+                      profile?.authProvider === 'telegram'
+                        ? profile.telegramUsername
+                          ? `@${profile.telegramUsername} (ID: ${profile.telegramId || ''})`
+                          : `Telegram ID: ${profile.telegramId || ''}`
+                        : profile?.email || ''
+                    } 
                     className="w-full bg-slate-100 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-900 rounded-2xl pl-11 pr-4 py-4 text-xs text-slate-500 outline-none font-bold" 
                   />
                 </div>

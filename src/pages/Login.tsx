@@ -25,7 +25,7 @@ interface LoginProps {
 }
 
 export default function Login({ initialMode }: LoginProps) {
-  const { user, signInWithEmail, signUpWithEmail } = useAuth();
+  const { user, isTelegramMiniApp, signInWithEmail, signUpWithEmail } = useAuth();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -120,7 +120,7 @@ export default function Login({ initialMode }: LoginProps) {
     fetchTelegramLinks();
   }, [searchParams]);
 
-  if (user) return <Navigate to="/" replace />;
+  if (isTelegramMiniApp || user) return <Navigate to="/" replace />;
 
   const getBengaliError = (errMessage: string) => {
     const msg = errMessage.toLowerCase();

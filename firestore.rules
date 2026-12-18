@@ -1,8 +1,340 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default-deny safety net
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 24 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'harunurrashid93427@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isTelegramUserId(userId) {
+      return userId is string && userId.size() >= 7 && userId.size() <= 35 && userId.matches('^tg_[0-9]{4,32}$');
+    }
+
+    function isUserOwner(userId) {
+      return isSignedIn() && (
+        userId == request.auth.uid ||
+        (resource != null && existing().authUid == request.auth.uid)
+      );
+    }
+
+    // --- Validation Blueprints (synchronized verbatim with firebase-blueprint.json) ---
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'authUid', 'authType', 'telegramId', 'name', 'username', 'email',
+          'balance', 'todayEarning', 'totalEarned', 'referralCode', 'referralCount',
+          'referredBy', 'createdAt', 'lastActive'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'authUid', 'authType', 'telegramId', 'name', 'username', 'email',
+          'balance', 'todayEarning', 'totalEarned', 'referralCode', 'referralCount',
+          'referredBy', 'createdAt', 'lastActive'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        isValidId(data.authUid) &&
+        data.authType in ['telegram', 'email'] &&
+        data.telegramId is string && data.telegramId.size() <= 32 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.username is string && data.username.size() <= 60 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.balance is number && data.balance >= 0 && data.balance <= 10000000 &&
+        data.todayEarning is number && data.todayEarning >= 0 && data.todayEarning <= 10000000 &&
+        data.totalEarned is number && data.totalEarned >= 0 && data.totalEarned <= 10000000 &&
+        isValidReferralCode(data.referralCode) &&
+        data.referralCount is number && data.referralCount >= 0 && data.referralCount <= 1000000 &&
+        data.referredBy is string && data.referredBy.size() <= 128 &&
+        data.referredBy != data.uid &&
+        data.createdAt is timestamp &&
+        data.lastActive is timestamp;
+    }
+
+    function isValidReferralCodeLookup(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerAuthUid', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'ownerUid', 'ownerAuthUid', 'createdAt']) &&
+        isValidReferralCode(data.code) &&
+        data.code == code &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.ownerAuthUid) &&
+        data.ownerAuthUid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferral(data, referralId) {
+      return data.keys().hasAll([
+          'id', 'referrerUid', 'referrerAuthUid', 'referredUid',
+          'referredAuthUid', 'referredName', 'rewardAmount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'referrerUid', 'referrerAuthUid', 'referredUid',
+          'referredAuthUid', 'referredName', 'rewardAmount', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == referralId &&
+        isValidId(data.referrerUid) &&
+        isValidId(data.referrerAuthUid) &&
+        isValidId(data.referredUid) &&
+        isValidId(data.referredAuthUid) &&
+        data.referredAuthUid == request.auth.uid &&
+        data.referrerUid != data.referredUid &&
+        data.referrerAuthUid != data.referredAuthUid &&
+        data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 80 &&
+        data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'description', 'instructions',
+          'reward', 'actionUrl', 'estimatedTime', 'active', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'instructions',
+          'reward', 'actionUrl', 'estimatedTime', 'active', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == taskId &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.category in ['social', 'video', 'website', 'app'] &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+        data.instructions is string && data.instructions.size() >= 2 && data.instructions.size() <= 1000 &&
+        data.reward is number && data.reward > 0 && data.reward <= 50000 &&
+        data.actionUrl is string && data.actionUrl.size() <= 300 &&
+        data.estimatedTime is string && data.estimatedTime.size() >= 1 && data.estimatedTime.size() <= 40 &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTaskSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'userAuthUid', 'taskId', 'taskTitle',
+          'reward', 'proofNote', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userUid', 'userAuthUid', 'taskId', 'taskTitle',
+          'reward', 'proofNote', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == submissionId &&
+        isValidId(data.userUid) &&
+        isValidId(data.userAuthUid) &&
+        isValidId(data.taskId) &&
+        data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 140 &&
+        data.reward is number && data.reward > 0 && data.reward <= 50000 &&
+        data.proofNote is string && data.proofNote.size() >= 2 && data.proofNote.size() <= 500 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWithdrawal(data, withdrawalId) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'userAuthUid', 'method', 'accountNumber',
+          'amount', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userUid', 'userAuthUid', 'method', 'accountNumber',
+          'amount', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == withdrawalId &&
+        isValidId(data.userUid) &&
+        isValidId(data.userAuthUid) &&
+        data.method in ['bKash', 'Nagad', 'Rocket', 'USDT'] &&
+        data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 80 &&
+        data.amount is number && data.amount >= 50 && data.amount <= 1000000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection: users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isUserOwner(userId) ||
+        isAdmin() ||
+        (isTelegramUserId(userId) && request.auth.token.firebase.sign_in_provider == 'anonymous' && (resource == null || existing().authType == 'telegram'))
+      );
+
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().authUid == request.auth.uid &&
+        incoming().balance == 0 &&
+        incoming().todayEarning == 0 &&
+        incoming().totalEarned == 0 &&
+        incoming().referralCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().lastActive == request.time &&
+        (
+          (incoming().authType == 'email' && userId == request.auth.uid) ||
+          (incoming().authType == 'telegram' && isTelegramUserId(userId) && request.auth.token.firebase.sign_in_provider == 'anonymous')
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().authType == existing().authType &&
+        incoming().telegramId == existing().telegramId &&
+        incoming().referralCode == existing().referralCode &&
+        incoming().referredBy == existing().referredBy &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          // Action 1: Owner updates profile metadata or heartbeat
+          (
+            isUserOwner(userId) &&
+            incoming().authUid == existing().authUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'lastActive']) &&
+            incoming().lastActive == request.time
+          ) ||
+          // Action 2: Telegram user re-binds anonymous session on returning device
+          (
+            isTelegramUserId(userId) &&
+            existing().authType == 'telegram' &&
+            request.auth.token.firebase.sign_in_provider == 'anonymous' &&
+            incoming().authUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['authUid', 'name', 'username', 'lastActive']) &&
+            incoming().lastActive == request.time
+          ) ||
+          // Action 3: Owner deducts own balance for withdrawal request
+          (
+            isUserOwner(userId) &&
+            incoming().authUid == existing().authUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastActive']) &&
+            incoming().balance < existing().balance &&
+            incoming().balance >= 0 &&
+            incoming().lastActive == request.time
+          ) ||
+          // Action 4: Atomic +1 referralCount when a brand-new referred user creates referrals/{request.auth.uid}
+          (
+            incoming().authUid == existing().authUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['referralCount']) &&
+            incoming().referralCount == existing().referralCount + 1 &&
+            !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == userId &&
+            getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referredUid != userId
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: referralCodes/{code} ---
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidReferralCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidReferralCode(code) &&
+        isValidReferralCodeLookup(incoming(), code) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- Collection: referrals/{referralId} ---
+    match /referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId) && (
+        referralId == request.auth.uid ||
+        (resource != null && (existing().referrerAuthUid == request.auth.uid || existing().referredAuthUid == request.auth.uid)) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.referrerAuthUid == request.auth.uid ||
+        resource.data.referredAuthUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(referralId) &&
+        referralId == request.auth.uid &&
+        isValidReferral(incoming(), referralId) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().referrerUid));
+      allow update, delete: if false;
+    }
+
+    // --- Collection: tasks/{taskId} ---
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (resource == null || existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow create: if isAdmin() && isValidId(taskId) && isValidTask(incoming(), taskId) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(taskId) && isValidTask(incoming(), taskId) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // --- Collection: taskSubmissions/{submissionId} ---
+    match /taskSubmissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && ((resource != null && existing().userAuthUid == request.auth.uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userAuthUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(submissionId) &&
+        isValidTaskSubmission(incoming(), submissionId) &&
+        incoming().userAuthUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().userUid));
+      allow update: if isAdmin() &&
+        isValidId(submissionId) &&
+        isValidTaskSubmission(incoming(), submissionId) &&
+        existing().status == 'pending' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // --- Collection: withdrawals/{withdrawalId} ---
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() && isValidId(withdrawalId) && ((resource != null && existing().userAuthUid == request.auth.uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userAuthUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(withdrawalId) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        incoming().userAuthUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().userUid));
+      allow update: if isAdmin() &&
+        isValidId(withdrawalId) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        existing().status == 'pending' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // --- Collection: admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (adminUid == request.auth.uid || isAdmin());
+      allow list, write: if false;
     }
   }
 }

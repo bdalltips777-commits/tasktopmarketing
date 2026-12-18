@@ -3,6 +3,12 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getClientIP, getDeviceSummary } from '../lib/ipUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
 import { isAdminEmail, isAdminRecord } from '../lib/adminAccess';
+import {
+  getTelegramInitData,
+  getTelegramStartParam,
+  isTelegramMiniAppEnv,
+  prepareTelegramWebApp,
+} from '../lib/telegramMiniApp';
 
 export type PanelMode = 'admin' | 'user';
 const PANEL_MODE_STORAGE_KEY = 'ttm_panel_mode';
@@ -20,18 +26,23 @@ export interface Profile {
   isVerified?: boolean;
   show_recovery_modal?: boolean;
   lastIp?: string;
+  telegramId?: string | null;
+  telegramUsername?: string | null;
+  authProvider?: string;
 }
 
 interface AuthContextType {
   user: any | null;
   profile: Profile | null;
   isAdmin: boolean;
+  isTelegramMiniApp: boolean;
   panelMode: PanelMode;
   switchPanelMode: (mode: PanelMode) => void;
   loading: boolean;
   authError: string | null;
   signInWithEmail: (email: string, password: string) => Promise<any>;
   signUpWithEmail: (email: string, password: string, fullName: string, referredBy?: string | null) => Promise<any>;
+  retryTelegramAuth: () => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -123,6 +134,7 @@ async function queryProfileRowWithRetry(userId: string, maxAttempts = 2): Promis
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [isTelegramMiniApp, setIsTelegramMiniApp] = useState<boolean>(() => isTelegramMiniAppEnv());
   const [panelMode, setPanelMode] = useState<PanelMode>('user');
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -292,7 +304,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isBlocked: isVerifiedAdmin ? false : Boolean(profileRow.is_blocked),
         isVerified: Boolean(profileRow.is_verified),
         show_recovery_modal: isVerifiedAdmin ? false : (profileRow.show_recovery_modal || false),
-        lastIp: profileRow.last_ip || ''
+        lastIp: profileRow.last_ip || '',
+        telegramId: profileRow.telegram_id || null,
+        telegramUsername: profileRow.telegram_username || null,
+        authProvider: profileRow.auth_provider || 'email',
       };
     } catch (e: any) {
       console.warn('Error in fetchProfileData:', e?.message || e);
@@ -364,7 +379,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setProfileState(null);
           setLoading(false);
-          if (window.location.pathname !== '/login') {
+          if (isTelegramMiniAppEnv()) {
+            setAuthError('ACCOUNT_SUSPENDED');
+          } else if (window.location.pathname !== '/login') {
             window.location.href = '/login?suspended=true';
           }
           return;
@@ -414,6 +431,72 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const authenticateTelegramMiniApp = async () => {
+      const initData = getTelegramInitData();
+      if (!initData) return;
+
+      prepareTelegramWebApp();
+      setIsTelegramMiniApp(true);
+      setAuthError(null);
+      setLoading(true);
+      manualSignInRef.current = true;
+
+      try {
+        const startParam = getTelegramStartParam();
+        const { data, error } = await withTimeout(
+          supabase.functions.invoke('telegram-auth', {
+            body: { initData, startParam },
+          }),
+          20000,
+          'টেলিগ্রাম ভেরিফিকেশন টাইমআউট হয়েছে। আবার চেষ্টা করুন।'
+        );
+
+        if (error) {
+          let errMessage = error.message || 'Telegram authentication failed.';
+          try {
+            const ctx = (error as any).context;
+            if (ctx && typeof ctx.json === 'function') {
+              const parsed = await ctx.json();
+              if (parsed?.error) {
+                errMessage = parsed.error;
+              }
+            }
+          } catch {}
+          throw new Error(errMessage);
+        }
+
+        const accessToken = data?.session?.access_token;
+        const refreshToken = data?.session?.refresh_token;
+
+        if (!accessToken || !refreshToken) {
+          throw new Error(data?.error || 'সার্ভার থেকে ভ্যালিড সেশন পাওয়া যায়নি।');
+        }
+
+        const { data: sessionData, error: setSessionErr } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+
+        if (setSessionErr || !sessionData.session) {
+          throw new Error(setSessionErr?.message || 'Failed to apply Telegram session.');
+        }
+
+        if (mounted) {
+          await resolveSession(sessionData.session);
+        }
+      } catch (err: any) {
+        console.warn('Telegram Mini App auto-login failed:', err?.message || err);
+        if (mounted) {
+          setUser(null);
+          setProfileState(null);
+          setAuthError(err?.message || 'টেলিগ্রাম দিয়ে স্বয়ংক্রিয় লগইন করা যায়নি।');
+          setLoading(false);
+        }
+      } finally {
+        manualSignInRef.current = false;
+      }
+    };
+
     // Hard safety fallback so initial loader never gets permanently stuck
     const safetyTimer = setTimeout(() => {
       if (mounted) {
@@ -433,8 +516,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Skip redundant profile refetch if signInWithEmail is already handling login
+      // Skip redundant profile refetch if signInWithEmail or Telegram auth is already handling login
       if (event === 'SIGNED_IN' && manualSignInRef.current) {
+        return;
+      }
+
+      // Inside Telegram Mini App, never auto-hydrate a non-Telegram website session
+      if (isTelegramMiniAppEnv() && !String(session.user.email || '').endsWith('@telegram.tasktop.local')) {
         return;
       }
 
@@ -454,6 +542,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const initSession = async () => {
       try {
+        if (isTelegramMiniAppEnv()) {
+          await authenticateTelegramMiniApp();
+          return;
+        }
+
+        setIsTelegramMiniApp(false);
         const { data: { session }, error } = await withTimeout(
           supabase.auth.getSession(),
           10000,
@@ -484,6 +578,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
     };
   }, []);
+
+  const retryTelegramAuth = async () => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+
+    prepareTelegramWebApp();
+    setAuthError(null);
+    setLoading(true);
+    manualSignInRef.current = true;
+
+    try {
+      const startParam = getTelegramStartParam();
+      const { data, error } = await supabase.functions.invoke('telegram-auth', {
+        body: { initData, startParam },
+      });
+
+      if (error) {
+        let errMessage = error.message || 'Telegram authentication failed.';
+        try {
+          const ctx = (error as any).context;
+          if (ctx && typeof ctx.json === 'function') {
+            const parsed = await ctx.json();
+            if (parsed?.error) {
+              errMessage = parsed.error;
+            }
+          }
+        } catch {}
+        throw new Error(errMessage);
+      }
+
+      if (!data?.session?.access_token || !data?.session?.refresh_token) {
+        throw new Error(data?.error || 'Telegram authentication failed.');
+      }
+
+      const { data: sessionData, error: setSessionErr } = await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
+
+      if (setSessionErr || !sessionData.session) {
+        throw new Error(setSessionErr?.message || 'Failed to apply Telegram session.');
+      }
+
+      const p = await fetchProfileDeduplicated(sessionData.session.user, true);
+      if (p?.isBlocked && !isAdminRecord(p)) {
+        await supabase.auth.signOut().catch(() => {});
+        setUser(null);
+        setProfileState(null);
+        setAuthError('ACCOUNT_SUSPENDED');
+        return;
+      }
+
+      if (p) {
+        setUser(sessionData.session.user);
+        setProfileState(p);
+      }
+    } catch (err: any) {
+      setAuthError(err?.message || 'টেলিগ্রাম লগইন ব্যর্থ হয়েছে।');
+    } finally {
+      manualSignInRef.current = false;
+      setLoading(false);
+    }
+  };
 
   const syncUserIpToDatabase = async (userId: string, ip: string): Promise<void> => {
     if (!userId || !ip || ip === 'Unknown') return;
@@ -628,12 +785,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         profile,
         isAdmin,
+        isTelegramMiniApp,
         panelMode: effectivePanelMode,
         switchPanelMode,
         loading,
         authError,
         signInWithEmail,
         signUpWithEmail,
+        retryTelegramAuth,
         logout,
         refreshProfile,
       }}

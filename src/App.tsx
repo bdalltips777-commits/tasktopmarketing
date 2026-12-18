@@ -19,23 +19,56 @@ import DailyTarget from './pages/DailyTarget';
 import Deposit from './pages/Deposit';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { ThemeProvider } from './context/ThemeContext';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
 // Code-split Admin panel so non-admin users never even download Admin bundle code
 const Admin = React.lazy(() => import('./pages/Admin'));
 
 function HomeGate() {
-  const { user, profile, isAdmin, panelMode, loading, authError } = useAuth();
+  const { user, profile, isAdmin, isTelegramMiniApp, panelMode, loading, authError, retryTelegramAuth } = useAuth();
 
   if (loading || (user && !profile && !authError)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 transition-colors">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 transition-colors">
         <Loader2 className="w-9 h-9 animate-spin text-indigo-600 dark:text-indigo-400" />
+        {isTelegramMiniApp && (
+          <p className="text-xs font-bold">টেলিগ্রাম অ্যাকাউন্ট লোড হচ্ছে...</p>
+        )}
       </div>
     );
   }
 
   if (!user) {
+    if (isTelegramMiniApp) {
+      const isSuspended = authError === 'ACCOUNT_SUSPENDED';
+      return (
+        <div className="min-h-screen flex items-center justify-center p-5 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+          <div className="max-w-sm w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-xl">
+            <AlertTriangle className="w-10 h-10 text-amber-500 dark:text-amber-400 mx-auto" />
+            <h2 className="text-lg font-black">
+              {isSuspended
+                ? 'আপনার টেলিগ্রাম অ্যাকাউন্টটি সাসপেন্ড করা হয়েছে'
+                : 'টেলিগ্রাম লগইন সম্পন্ন করা যায়নি'}
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-bold leading-relaxed">
+              {isSuspended
+                ? 'পলিসি লঙ্ঘনের কারণে আপনার অ্যাকাউন্টটি সাময়িকভাবে বন্ধ রয়েছে। বিস্তারিত জানতে টেলিগ্রাম সাপোর্টে যোগাযোগ করুন।'
+                : authError || 'সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।'}
+            </p>
+            {!isSuspended && (
+              <button
+                type="button"
+                onClick={() => retryTelegramAuth()}
+                className="w-full inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs py-3 rounded-xl transition cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                আবার চেষ্টা করুন
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     return <Landing />;
   }
 
