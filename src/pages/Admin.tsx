@@ -57,6 +57,29 @@ import {
   resolveJobDetails,
 } from '../lib/microJobMetaConfig';
 
+type NormalizedWithdrawalCategory = 'Pending' | 'Approved' | 'Rejected';
+
+function normalizeWithdrawalStatus(status: unknown): NormalizedWithdrawalCategory {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'approved' || s === 'paid' || s === 'completed' || s === 'success') {
+    return 'Approved';
+  }
+  if (s === 'rejected' || s === 'cancelled' || s === 'canceled' || s === 'failed') {
+    return 'Rejected';
+  }
+  return 'Pending';
+}
+
+function resolveWithdrawMethodConfig(
+  methodName: unknown,
+  settingsMap: WithdrawSettingsConfig
+) {
+  const m = String(methodName || '').trim().toLowerCase();
+  if (m === 'bkash') return settingsMap.bKash;
+  if (m === 'nagad') return settingsMap.Nagad;
+  return undefined;
+}
+
 export default function Admin() {
   const { user, profile, isAdmin, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
@@ -70,6 +93,7 @@ export default function Admin() {
     ig_password: 'DefaultPass123',
     activation_fee: 0.00,
     referral_bonus: 5.00,
+    referral_required_gmail_count: 1,
     min_withdraw: 50.00,
     banner_url: '',
     scrolling_notice: '',
@@ -88,6 +112,7 @@ export default function Admin() {
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [actioningId, setActioningId] = useState<string | null>(null);
+  const [editingSubAmounts, setEditingSubAmounts] = useState<Record<string, string>>({});
   const [submissionsTab, setSubmissionsTab] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
   const [submissionSearchQuery, setSubmissionSearchQuery] = useState('');
   const [submissionFilterCategory, setSubmissionFilterCategory] = useState('All');
@@ -238,17 +263,35 @@ export default function Admin() {
         .select('*')
         .eq('id', 1)
         .single();
-      if (sData && !sErr) setSettings(sData);
 
       const { data: rulesData } = await supabase.from('page_rules').select('*');
+      let ruleRequiredGmail = 0;
       if (rulesData) {
         const rulesMap: any = { gmail: '', facebook: '', instagram: '' };
         rulesData.forEach(r => {
           if (r.page_type === 'gmail' || r.page_type === 'facebook' || r.page_type === 'instagram') {
             rulesMap[r.page_type] = r.rules_text;
+          } else if (r.page_type === 'referral_settings' && r.rules_text) {
+            try {
+              const parsed = JSON.parse(r.rules_text);
+              if (parsed?.required_gmail_count) {
+                ruleRequiredGmail = Number(parsed.required_gmail_count);
+              }
+            } catch {}
           }
         });
         setPageRules(rulesMap);
+      }
+
+      if (sData && !sErr) {
+        const resolvedReqGmail = Math.max(
+          1,
+          Math.floor(Number(sData.referral_required_gmail_count || ruleRequiredGmail || 1))
+        );
+        setSettings({
+          ...sData,
+          referral_required_gmail_count: resolvedReqGmail,
+        });
       }
 
       const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg, loadedVerifyFeeCfg, loadedAutoBanCfg, loadedMicroJobMeta] = await Promise.all([
@@ -435,56 +478,11 @@ export default function Admin() {
       mappedSubs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setSubmissions(mappedSubs);
 
-      // Fetch all withdrawals via range pagination so 1000+ records are not cut off
-      let allWiths: any[] = [];
-      let wFrom = 0;
-      const wBatchSize = 1000;
-      let hasMoreW = true;
-
-      while (hasMoreW) {
-        const { data: wChunk, error: wErr } = await supabase
-          .from('withdrawals')
-          .select(`*, profiles (id, full_name, email, phone_number)`)
-          .order('created_at', { ascending: false })
-          .range(wFrom, wFrom + wBatchSize - 1);
-
-        if (wErr) {
-          console.error('Error fetching withdrawals batch:', wErr);
-          break;
-        }
-
-        if (wChunk && wChunk.length > 0) {
-          allWiths = allWiths.concat(wChunk);
-          if (wChunk.length < wBatchSize) {
-            hasMoreW = false;
-          } else {
-            wFrom += wBatchSize;
-          }
-        } else {
-          hasMoreW = false;
-        }
-      }
-
-      if (allWiths.length > 0) {
-        const mappedWiths = allWiths.map((w: any) => ({
-          id: w.id,
-          user_id: w.user_id,
-          amount: w.amount,
-          paymentMethod: w.payment_method,
-          accountNumber: w.account_number,
-          status: w.status,
-          created_at: w.created_at,
-          user: w.profiles ? {
-            fullName: w.profiles.full_name || 'Unknown',
-            email: w.profiles.email || 'No email',
-            phoneNumber: w.profiles.phone_number || ''
-          } : { fullName: 'Unknown', email: 'unknown' }
-        }));
-        setWithdrawals(mappedWiths);
-      }
-
-      // Fetch all users bypassing the 1000 limit
+      // Fetch all users first bypassing the 1000 limit so withdrawals & referrals resolve profiles cleanly
       const loadedUsers = await fetchAllUsersData();
+
+      // Fetch all withdrawals safely without fragile strict FK joins
+      await fetchWithdrawalsData(loadedUsers);
 
       const { data: jobsResponse } = await supabase.from('micro_jobs').select('*').order('created_at', { ascending: false });
       if (jobsResponse) setMicroJobs(jobsResponse);
@@ -575,7 +573,10 @@ export default function Admin() {
         const subSource = providedSubs || submissions;
         const gmailApprovedByUser = new Map<string, number>();
         subSource.forEach((s: any) => {
-          if (s.status === 'Approved') {
+          if (
+            String(s.status || '').trim().toLowerCase() === 'approved' &&
+            String(s.type || '').trim().toLowerCase() === 'gmail'
+          ) {
             gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
           }
         });
@@ -610,6 +611,105 @@ export default function Admin() {
       }
     } catch (err) {
       console.error('Error loading referrals:', err);
+    }
+  };
+
+  const fetchWithdrawalsData = async (providedUsers?: any[]) => {
+    try {
+      let allWiths: any[] = [];
+      let wFrom = 0;
+      const wBatchSize = 1000;
+      let hasMoreW = true;
+
+      // Query withdrawals directly without strict FK join so schema/FK quirks never block results
+      while (hasMoreW) {
+        const { data: wChunk, error: wErr } = await supabase
+          .from('withdrawals')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(wFrom, wFrom + wBatchSize - 1);
+
+        if (wErr) {
+          console.error('Error fetching withdrawals batch:', wErr);
+          break;
+        }
+
+        if (wChunk && wChunk.length > 0) {
+          allWiths = allWiths.concat(wChunk);
+          if (wChunk.length < wBatchSize) {
+            hasMoreW = false;
+          } else {
+            wFrom += wBatchSize;
+          }
+        } else {
+          hasMoreW = false;
+        }
+      }
+
+      const userSource = providedUsers && providedUsers.length > 0 ? providedUsers : usersData;
+      const profById = new Map<string, any>((userSource || []).map((p: any) => [p.id, p]));
+
+      // Safety net: fetch any withdrawal user_id missing from profById
+      const missingUserIds = Array.from(
+        new Set(
+          allWiths
+            .map((w: any) => w.user_id)
+            .filter((uid: any) => typeof uid === 'string' && uid.length > 0 && !profById.has(uid))
+        )
+      );
+
+      if (missingUserIds.length > 0) {
+        const { data: extraProfs } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, phone_number, telegram_username, auth_provider')
+          .in('id', missingUserIds);
+
+        (extraProfs || []).forEach((p: any) => {
+          profById.set(p.id, p);
+        });
+      }
+
+      const mappedWiths = allWiths.map((w: any) => {
+        const prof = profById.get(w.user_id) || null;
+        const cleanTg = prof?.telegram_username
+          ? String(prof.telegram_username).replace(/^@/, '').trim()
+          : '';
+        const resolvedMethod = String(
+          w.payment_method ?? w.method ?? w.gateway ?? 'Unknown'
+        ).trim();
+        const resolvedAccount = String(
+          w.account_number ?? w.number ?? w.phone ?? w.account ?? ''
+        ).trim();
+
+        return {
+          id: w.id,
+          user_id: w.user_id,
+          amount: Number(w.amount || 0),
+          paymentMethod: resolvedMethod || 'Unknown',
+          accountNumber: resolvedAccount,
+          status: w.status ?? 'pending',
+          created_at: w.created_at,
+          user: prof
+            ? {
+                fullName: prof.full_name?.trim() || (cleanTg ? `@${cleanTg}` : 'Unknown User'),
+                email: prof.email?.trim() || '',
+                telegramUsername: cleanTg || null,
+                authProvider: prof.auth_provider || 'email',
+                phoneNumber: prof.phone_number || '',
+              }
+            : {
+                fullName: 'Unknown User',
+                email: '',
+                telegramUsername: null,
+                authProvider: 'email',
+                phoneNumber: '',
+              },
+        };
+      });
+
+      setWithdrawals(mappedWiths);
+    } catch (err) {
+      console.error('Error in fetchWithdrawalsData:', err);
     }
   };
 
@@ -1046,6 +1146,11 @@ export default function Admin() {
   const saveSettings = async () => {
     setSaving(true);
     try {
+      const safeReqGmailCount = Math.max(
+        1,
+        Math.floor(Number(settings.referral_required_gmail_count || 1))
+      );
+
       const payload = {
         id: 1,
         gmail_price: Number(settings.gmail_price || 0),
@@ -1056,6 +1161,7 @@ export default function Admin() {
         ig_password: settings.ig_password,
         activation_fee: Number(settings.activation_fee || 0),
         referral_bonus: Number(settings.referral_bonus || 0),
+        referral_required_gmail_count: safeReqGmailCount,
         min_withdraw: Number(settings.min_withdraw || 50.00),
         banner_url: settings.banner_url,
         scrolling_notice: settings.scrolling_notice || '',
@@ -1067,22 +1173,42 @@ export default function Admin() {
         telegram_channel_link: settings.telegram_channel_link || ''
       };
 
+      // Always keep page_rules referral_settings synced as schema fallback
+      await supabase.from('page_rules').upsert(
+        {
+          page_type: 'referral_settings',
+          rules_text: JSON.stringify({
+            required_gmail_count: safeReqGmailCount,
+            gmail_only: true,
+          }),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'page_type' }
+      );
+
       const { error } = await supabase
         .from('system_settings')
         .upsert(payload);
 
       if (error) {
-        if (error.message.includes('scrolling_notice') || error.message.includes('min_withdraw') || error.message.includes('telegram_') || error.message.includes('gmail_status')) {
+        if (
+          error.message.includes('scrolling_notice') ||
+          error.message.includes('min_withdraw') ||
+          error.message.includes('telegram_') ||
+          error.message.includes('gmail_status') ||
+          error.message.includes('referral_required_gmail_count')
+        ) {
           delete (payload as any).scrolling_notice;
           delete (payload as any).min_withdraw;
           delete (payload as any).telegram_support_link;
           delete (payload as any).telegram_channel_link;
           delete (payload as any).gmail_status;
+          delete (payload as any).referral_required_gmail_count;
           const { error: fallbackError } = await supabase.from('system_settings').upsert(payload);
           if (fallbackError) throw new Error(fallbackError.message);
           await saveWithdrawSettings(withdrawSettings);
           await saveAutoBanConfig(autoBanConfig);
-          showToast('Settings saved! (Note: run SUPABASE_SETUP.sql to update columns)', 'success');
+          showToast('Settings saved! (Run SUPABASE_GMAIL_ONLY_REFERRAL.sql if DB column missing)', 'success');
           return;
         }
         throw new Error(error.message);
@@ -1101,22 +1227,38 @@ export default function Admin() {
   const handleApproveSubmission = async (submission: any) => {
     setActioningId(submission.id);
     try {
+      const editedRaw = editingSubAmounts[submission.id];
+      const parsedEdited =
+        editedRaw !== undefined && editedRaw.trim() !== '' ? Number(editedRaw) : NaN;
+      const finalApproveAmount =
+        !isNaN(parsedEdited) && parsedEdited >= 0
+          ? parsedEdited
+          : Number(submission.price_at_submission || 0);
+
       if (!submission.table_source || submission.table_source === 'submissions') {
         const { data: approved, error: rpcError } = await supabase.rpc('approve_submission', {
           sub_id: submission.id,
           target_user_id: submission.user_id,
-          amount: submission.price_at_submission
+          amount: finalApproveAmount
         });
 
         if (rpcError) throw new Error(rpcError.message);
         if (!approved) throw new Error('Submission could not be approved. It may have already been processed.');
+
+        // Ensure submission row records the custom approved amount if Admin edited it
+        if (finalApproveAmount !== Number(submission.price_at_submission || 0)) {
+          await supabase
+            .from('submissions')
+            .update({ price_at_submission: finalApproveAmount })
+            .eq('id', submission.id);
+        }
       } else {
         const { data: checkSub } = await supabase.from(submission.table_source).select('status').eq('id', submission.id).single();
         if (checkSub?.status !== 'Pending') {
           throw new Error('This submission was already processed or is no longer pending.');
         }
 
-        let rewardAmount = Number(submission.price_at_submission || 0);
+        let rewardAmount = finalApproveAmount;
         if (rewardAmount <= 0 && submission.job_id) {
           const parentTable = submission.table_source === 'daily_job_submissions' ? 'daily_jobs' : 'micro_jobs';
           const { data: parentJob } = await supabase.from(parentTable).select('reward_amount').eq('id', submission.job_id).single();
@@ -1133,14 +1275,13 @@ export default function Admin() {
         const { error: balanceError } = await supabase.from('profiles').update({ wallet_balance: newBalance }).eq('id', submission.user_id);
         if (balanceError) throw balanceError;
 
-          if (submission.table_source === 'micro_job_submissions' || submission.table_source === 'daily_job_submissions') {
-          // Update status to Approved
+        if (submission.table_source === 'micro_job_submissions' || submission.table_source === 'daily_job_submissions') {
           let { error: subError } = await supabase
             .from(submission.table_source)
             .update({ status: 'Approved', proof_image: null })
             .eq('id', submission.id)
             .eq('status', 'Pending');
-          
+
           if (subError && subError.message.includes('proof_image')) {
             const { error: fbErr } = await supabase.from(submission.table_source).update({ status: 'Approved' }).eq('id', submission.id).eq('status', 'Pending');
             if (fbErr) throw fbErr;
@@ -1153,80 +1294,106 @@ export default function Admin() {
         }
       }
 
-      // Fetch strict referral bonus amount from global settings
-      const { data: settings } = await supabase.from('system_settings').select('referral_bonus').single();
-      const exactBonus = Number(settings?.referral_bonus || 5.00);
+      // STRICT GMAIL-ONLY REFERRAL ACTIVATION:
+      // Facebook, Instagram, Micro Jobs, and Daily Jobs NEVER activate or alter referrals.
+      const isGmailSubmission =
+        String(submission.type || '').trim().toLowerCase() === 'gmail' &&
+        (!submission.table_source || submission.table_source === 'submissions');
 
-      // One-Chance Referral Trigger Direct
-      // Check if there is an existing referral record in the referrals table
-      let pendingReferral = null;
-      const { data: existingRefs, error: refError } = await supabase
-        .from('referrals')
-        .select('*')
-        .eq('referred_user_id', submission.user_id);
+      if (isGmailSubmission) {
+        const [{ data: sysSettings }, { data: refRule }] = await Promise.all([
+          supabase.from('system_settings').select('referral_bonus, referral_required_gmail_count').eq('id', 1).maybeSingle(),
+          supabase.from('page_rules').select('rules_text').eq('page_type', 'referral_settings').maybeSingle(),
+        ]);
 
-      if (!refError && existingRefs && existingRefs.length > 0) {
-        if (existingRefs[0].status === 'Pending') {
-          pendingReferral = existingRefs[0];
+        const exactBonus = Number(sysSettings?.referral_bonus ?? settings?.referral_bonus ?? 5.0);
+        let requiredGmailCount = Number(
+          sysSettings?.referral_required_gmail_count ?? settings?.referral_required_gmail_count ?? 0
+        );
+        if ((!requiredGmailCount || requiredGmailCount < 1) && refRule?.rules_text) {
+          try {
+            const parsed = JSON.parse(refRule.rules_text);
+            if (parsed?.required_gmail_count) {
+              requiredGmailCount = Number(parsed.required_gmail_count);
+            }
+          } catch {}
         }
-      } else {
-        const { data: userProfile } = await supabase
-          .from('profiles')
-          .select('referred_by')
-          .eq('id', submission.user_id)
-          .single();
+        requiredGmailCount = Math.max(1, Math.floor(requiredGmailCount || 1));
 
-        if (userProfile?.referred_by && userProfile.referred_by !== submission.user_id) {
-          const { data: newRef } = await supabase
-            .from('referrals')
-            .insert({
-              referrer_id: userProfile.referred_by,
-              referred_user_id: submission.user_id,
-              reward_amount: exactBonus,
-              status: 'Pending',
-            })
-            .select()
-            .single();
+        // Count how many APPROVED Gmail submissions this user now has in total
+        const { count: approvedGmailCount } = await supabase
+          .from('submissions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', submission.user_id)
+          .ilike('type', 'gmail')
+          .ilike('status', 'approved');
 
-          if (newRef) {
-            pendingReferral = newRef;
+        const totalGmailApproved = Number(approvedGmailCount ?? 0);
+
+        // Ensure a referral row exists if user was referred
+        const { data: existingRefs, error: refError } = await supabase
+          .from('referrals')
+          .select('*')
+          .eq('referred_user_id', submission.user_id);
+
+        let currentRefRow = !refError && existingRefs && existingRefs.length > 0 ? existingRefs[0] : null;
+        if (!currentRefRow) {
+          const { data: userProfile } = await supabase
+            .from('profiles')
+            .select('referred_by')
+            .eq('id', submission.user_id)
+            .maybeSingle();
+
+          if (userProfile?.referred_by && userProfile.referred_by !== submission.user_id) {
+            const { data: newRef } = await supabase
+              .from('referrals')
+              .insert({
+                referrer_id: userProfile.referred_by,
+                referred_user_id: submission.user_id,
+                reward_amount: exactBonus,
+                status: 'Pending',
+              })
+              .select()
+              .maybeSingle();
+            if (newRef) currentRefRow = newRef;
           }
         }
-      }
 
-      if (pendingReferral && submission.type === 'gmail') {
-        const { error: updateError } = await supabase
-          .from('referrals')
-          .update({
-            status: 'Active',
-            reward_amount: exactBonus,
-          })
-          .eq('referred_user_id', submission.user_id)
-          .in('status', ['Pending', 'pending']);
+        // Only activate Pending -> Active when approved Gmail count reaches Admin threshold
+        if (currentRefRow && totalGmailApproved >= requiredGmailCount) {
+          if (normalizeReferralCategory(currentRefRow.status) === 'Pending') {
+            await supabase
+              .from('referrals')
+              .update({
+                status: 'Active',
+                reward_amount: exactBonus,
+              })
+              .eq('referred_user_id', submission.user_id)
+              .in('status', ['Pending', 'pending']);
+          }
 
-        if (updateError) {
-          console.error('Failed to update referral to Active:', updateError);
-        } else {
           setReferralsList((prev) =>
             prev.map((r) =>
-              r.referred_user_id === submission.user_id && normalizeReferralCategory(r.status) === 'Pending'
-                ? { ...r, status: 'Active', reward_amount: exactBonus, gmail_approved_count: (r.gmail_approved_count || 0) + 1 }
+              r.referred_user_id === submission.user_id
+                ? {
+                    ...r,
+                    status: normalizeReferralCategory(r.status) === 'Pending' ? 'Active' : r.status,
+                    reward_amount: exactBonus,
+                    gmail_approved_count: totalGmailApproved,
+                  }
+                : r
+            )
+          );
+        } else {
+          // Threshold not yet met: keep Pending and update Gmail progress count
+          setReferralsList((prev) =>
+            prev.map((r) =>
+              r.referred_user_id === submission.user_id
+                ? { ...r, gmail_approved_count: totalGmailApproved }
                 : r
             )
           );
         }
-      } else if (submission.type === 'gmail') {
-        setReferralsList((prev) =>
-          prev.map((r) =>
-            r.referred_user_id === submission.user_id
-              ? {
-                  ...r,
-                  status: normalizeReferralCategory(r.status) === 'Pending' ? 'Active' : r.status,
-                  gmail_approved_count: (r.gmail_approved_count || 0) + 1,
-                }
-              : r
-          )
-        );
       }
 
       setSubmissions(prev => prev.map(s => {
@@ -1236,11 +1403,18 @@ export default function Admin() {
           return {
             ...s,
             status: 'Approved',
+            price_at_submission: finalApproveAmount,
             credentials_json: JSON.stringify({ ...creds, proof_image: null })
           };
         }
         return s;
       }));
+      setEditingSubAmounts((prev) => {
+        if (!(submission.id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[submission.id];
+        return copy;
+      });
       showToast('Submission approved successfully!', 'success');
     } catch (e: any) {
       console.error('Error approving submission:', e.message);
@@ -1281,60 +1455,9 @@ export default function Admin() {
         if (error) throw new Error(error.message);
       }
 
-      // One-Chance Referral Trigger Direct - Expire
-      let pendingReferral = null;
-      const { data: existingRefs, error: refError } = await supabase
-        .from('referrals')
-        .select('*')
-        .eq('referred_user_id', submission.user_id);
-
-      if (!refError && existingRefs && existingRefs.length > 0) {
-        if (existingRefs[0].status === 'Pending') {
-          pendingReferral = existingRefs[0];
-        }
-      } else {
-        const { data: userProfile } = await supabase
-          .from('profiles')
-          .select('referred_by')
-          .eq('id', submission.user_id)
-          .single();
-
-        if (userProfile?.referred_by && userProfile.referred_by !== submission.user_id) {
-          const { data: newRef } = await supabase
-            .from('referrals')
-            .insert({
-              referrer_id: userProfile.referred_by,
-              referred_user_id: submission.user_id,
-              status: 'Pending',
-            })
-            .select()
-            .single();
-
-          if (newRef) {
-            pendingReferral = newRef;
-          }
-        }
-      }
-
-      if (pendingReferral && submission.type === 'gmail') {
-        const { error: updateError } = await supabase
-          .from('referrals')
-          .update({ status: 'Expired' })
-          .eq('referred_user_id', submission.user_id)
-          .in('status', ['Pending', 'pending']);
-
-        if (updateError) {
-          console.error('Failed to update referral to Expired:', updateError);
-        } else {
-          setReferralsList((prev) =>
-            prev.map((r) =>
-              r.referred_user_id === submission.user_id && normalizeReferralCategory(r.status) === 'Pending'
-                ? { ...r, status: 'Expired' }
-                : r
-            )
-          );
-        }
-      }
+      // Referrals remain Pending on task rejection so referred users can still
+      // complete the required approved Gmail submissions (Admin can manually
+      // expire fake referrals from the Referrals tab).
 
       setSubmissions(prev => prev.map(s => {
         if (s.id === submission.id) {
@@ -1433,84 +1556,185 @@ export default function Admin() {
   };
 
   const handleApproveWithdrawal = async (id: string) => {
+    const targetWithd = withdrawals.find((w) => w.id === id);
+    if (targetWithd && normalizeWithdrawalStatus(targetWithd.status) !== 'Pending') {
+      showToast('এই উইথড্র রিকোয়েস্টটি ইতিমধ্যে প্রসেস করা হয়েছে।', 'error');
+      return;
+    }
+
     setActioningId(id);
     try {
       // Try using the RPC first for safety and consistency
       const { data, error: rpcError } = await supabase.rpc('approve_withdrawal', {
-        withdrawal_id: id
+        withdrawal_id: id,
       });
 
       if (!rpcError && data !== null && data !== false) {
-        setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status: 'Approved' } : w));
+        setWithdrawals((prev) => prev.map((w) => (w.id === id ? { ...w, status: 'approved' } : w)));
         showToast('Withdrawal request approved successfully!', 'success');
-      } else {
-        // Fallback to direct update if RPC is not available or returned false
-        const { error: updateError } = await supabase
-          .from('withdrawals')
-          .update({ status: 'Approved' })
-          .eq('id', id);
-
-        if (updateError) throw new Error(updateError.message);
-
-        setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status: 'Approved' } : w));
-        showToast('Withdrawal request approved successfully!', 'success');
+        return;
       }
+
+      // Direct update fallback supporting lowercase ('paid'/'approved') and legacy capitalized ('Approved') schemas
+      let appliedStatus = 'approved';
+      let updateRes = await supabase
+        .from('withdrawals')
+        .update({ status: appliedStatus })
+        .eq('id', id)
+        .in('status', ['Pending', 'pending', 'PENDING'])
+        .select('id, status')
+        .maybeSingle();
+
+      if (
+        updateRes.error &&
+        (updateRes.error.code === '23514' || updateRes.error.message?.toLowerCase().includes('check'))
+      ) {
+        appliedStatus = 'paid';
+        updateRes = await supabase
+          .from('withdrawals')
+          .update({ status: appliedStatus })
+          .eq('id', id)
+          .in('status', ['Pending', 'pending', 'PENDING'])
+          .select('id, status')
+          .maybeSingle();
+      }
+
+      if (
+        updateRes.error &&
+        (updateRes.error.code === '23514' || updateRes.error.message?.toLowerCase().includes('check'))
+      ) {
+        appliedStatus = 'Approved';
+        updateRes = await supabase
+          .from('withdrawals')
+          .update({ status: appliedStatus })
+          .eq('id', id)
+          .in('status', ['Pending', 'pending', 'PENDING'])
+          .select('id, status')
+          .maybeSingle();
+      }
+
+      if (updateRes.error) throw new Error(updateRes.error.message);
+      if (!updateRes.data) {
+        throw new Error('উইথড্র রিকোয়েস্টটি আর পেন্ডিং অবস্থায় নেই অথবা আপডেট করা যায়নি।');
+      }
+
+      setWithdrawals((prev) =>
+        prev.map((w) =>
+          w.id === id ? { ...w, status: updateRes.data?.status || appliedStatus } : w
+        )
+      );
+      showToast('Withdrawal request approved successfully!', 'success');
     } catch (e: any) {
       console.error(e);
-      showToast('Error approving withdrawal: ' + e.message, 'error');
+      showToast('Error approving withdrawal: ' + (e?.message || 'Unknown error'), 'error');
     } finally {
       setActioningId(null);
     }
   };
 
   const handleRejectWithdrawal = async (withd: any) => {
+    if (normalizeWithdrawalStatus(withd.status) !== 'Pending') {
+      showToast('এই উইথড্র রিকোয়েস্টটি ইতিমধ্যে প্রসেস করা হয়েছে।', 'error');
+      return;
+    }
+
     setActioningId(withd.id);
     try {
       // Try using the RPC first for safety and consistency (which refunds the balance)
       const { data, error: rpcError } = await supabase.rpc('reject_withdrawal', {
         withdrawal_id: withd.id,
         target_user_id: withd.user_id,
-        refund_amount: Number(withd.amount)
+        refund_amount: Number(withd.amount),
       });
 
       if (!rpcError && data !== null && data !== false) {
-        setWithdrawals(prev => prev.map(w => w.id === withd.id ? { ...w, status: 'Rejected' } : w));
-        showToast('Withdrawal request rejected & balance refunded!', 'success');
-      } else {
-        // Fallback to direct update if RPC is not available or returned false
-        const { error: updateError } = await supabase
-          .from('withdrawals')
-          .update({ status: 'Rejected' })
-          .eq('id', withd.id)
-          .eq('status', 'Pending');
-
-        if (updateError) throw new Error(updateError.message);
-        
-        // Refund the balance directly
-        const { data: userProfile } = await supabase
+        setWithdrawals((prev) =>
+          prev.map((w) => (w.id === withd.id ? { ...w, status: 'rejected' } : w))
+        );
+        // Sync updated balance into Users list
+        const { data: refreshedProf } = await supabase
           .from('profiles')
           .select('wallet_balance')
           .eq('id', withd.user_id)
-          .single();
+          .maybeSingle();
+        if (refreshedProf) {
+          setUsersData((prev) =>
+            prev.map((u) =>
+              u.id === withd.user_id
+                ? { ...u, wallet_balance: Number(refreshedProf.wallet_balance || 0) }
+                : u
+            )
+          );
+        }
+        showToast('Withdrawal request rejected & balance refunded!', 'success');
+        return;
+      }
 
-        if (userProfile) {
-          const newBalance = Number(userProfile.wallet_balance || 0) + Number(withd.amount);
-          const { error: updateProfileError } = await supabase
-            .from('profiles')
-            .update({ wallet_balance: newBalance })
-            .eq('id', withd.user_id);
-            
-          if (updateProfileError) {
-             console.error("Failed to refund wallet balance:", updateProfileError);
-          }
+      // Direct update fallback supporting lowercase ('rejected') and legacy capitalized ('Rejected') schemas
+      let appliedStatus = 'rejected';
+      let updateRes = await supabase
+        .from('withdrawals')
+        .update({ status: appliedStatus })
+        .eq('id', withd.id)
+        .in('status', ['Pending', 'pending', 'PENDING'])
+        .select('id, status')
+        .maybeSingle();
+
+      if (
+        updateRes.error &&
+        (updateRes.error.code === '23514' || updateRes.error.message?.toLowerCase().includes('check'))
+      ) {
+        appliedStatus = 'Rejected';
+        updateRes = await supabase
+          .from('withdrawals')
+          .update({ status: appliedStatus })
+          .eq('id', withd.id)
+          .in('status', ['Pending', 'pending', 'PENDING'])
+          .select('id, status')
+          .maybeSingle();
+      }
+
+      if (updateRes.error) throw new Error(updateRes.error.message);
+      if (!updateRes.data) {
+        throw new Error('উইথড্র রিকোয়েস্টটি আর পেন্ডিং অবস্থায় নেই। রিফান্ড করা হয়নি।');
+      }
+
+      // Refund wallet_balance to profiles only after status transitioned cleanly
+      const { data: userProfile, error: profErr } = await supabase
+        .from('profiles')
+        .select('wallet_balance')
+        .eq('id', withd.user_id)
+        .single();
+
+      if (profErr) {
+        throw new Error('উইথড্র রিজেক্ট হয়েছে, কিন্তু প্রোফাইল ব্যালেন্স রিফান্ড ব্যর্থ: ' + profErr.message);
+      }
+
+      if (userProfile) {
+        const newBalance = Number(userProfile.wallet_balance || 0) + Number(withd.amount || 0);
+        const { error: updateProfileError } = await supabase
+          .from('profiles')
+          .update({ wallet_balance: newBalance })
+          .eq('id', withd.user_id);
+
+        if (updateProfileError) {
+          throw new Error('ব্যালেন্স রিফান্ড ব্যর্থ হয়েছে: ' + updateProfileError.message);
         }
 
-        setWithdrawals(prev => prev.map(w => w.id === withd.id ? { ...w, status: 'Rejected' } : w));
-        showToast('Withdrawal rejected! (direct fallback)', 'success');
+        setUsersData((prev) =>
+          prev.map((u) => (u.id === withd.user_id ? { ...u, wallet_balance: newBalance } : u))
+        );
       }
+
+      setWithdrawals((prev) =>
+        prev.map((w) =>
+          w.id === withd.id ? { ...w, status: updateRes.data?.status || appliedStatus } : w
+        )
+      );
+      showToast('Withdrawal request rejected & balance refunded!', 'success');
     } catch (e: any) {
       console.error(e);
-      showToast('Error rejecting withdrawal: ' + e.message, 'error');
+      showToast('Error rejecting withdrawal: ' + (e?.message || 'Unknown error'), 'error');
     } finally {
       setActioningId(null);
     }
@@ -1610,9 +1834,11 @@ export default function Admin() {
     const successRate =
       reviewedCount > 0 ? Number(((approvedSubmissions / reviewedCount) * 100).toFixed(1)) : null;
     const totalWithdrawals = userWithdrawals.length;
-    const approvedWithdrawals = userWithdrawals.filter(w => w.status === 'Approved').length;
+    const approvedWithdrawals = userWithdrawals.filter(
+      (w) => normalizeWithdrawalStatus(w.status) === 'Approved'
+    ).length;
     const totalWithdrawnAmount = userWithdrawals
-      .filter(w => w.status === 'Approved')
+      .filter((w) => normalizeWithdrawalStatus(w.status) === 'Approved')
       .reduce((sum, w) => sum + Number(w.amount), 0);
 
     setViewingUserDetails({
@@ -1926,7 +2152,15 @@ export default function Admin() {
     showToast('CSV ফাইল ডাউনলোড হয়েছে!', 'success');
   };
 
-  const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'Pending').length;
+  const pendingWithdrawalsCount = withdrawals.filter(
+    (w) => normalizeWithdrawalStatus(w.status) === 'Pending'
+  ).length;
+  const approvedWithdrawalsCount = withdrawals.filter(
+    (w) => normalizeWithdrawalStatus(w.status) === 'Approved'
+  ).length;
+  const rejectedWithdrawalsCount = withdrawals.filter(
+    (w) => normalizeWithdrawalStatus(w.status) === 'Rejected'
+  ).length;
   const pendingDepositsCount = deposits.filter(d => d.status === 'Pending').length;
   const pendingVerificationFeesCount = verificationFeeRequests.filter(v => v.status === 'Pending').length;
   const pendingReferralsCount = referralsList.filter(r => normalizeReferralCategory(r.status) === 'Pending').length;
@@ -2066,6 +2300,22 @@ export default function Admin() {
                 <div>
                   <label className="block text-sm font-bold text-slate-300 mb-1.5">Referral Bonus (৳)</label>
                   <input type="number" className="bg-slate-950 border border-slate-800 px-4 py-3 rounded-xl w-full focus:border-indigo-500 outline-none text-sm text-slate-200 transition" value={settings?.referral_bonus || 0} onChange={e => handleSettingsChange('referral_bonus', e.target.value)} />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-300 mb-1.5">
+                    Required Gmail Approvals for Referral (রেফার এক্টিভ হতে কয়টি জিমেইল)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    className="bg-slate-950 border border-slate-800 px-4 py-3 rounded-xl w-full focus:border-emerald-500 outline-none text-sm text-slate-200 transition"
+                    value={settings?.referral_required_gmail_count ?? 1}
+                    onChange={e => handleSettingsChange('referral_required_gmail_count', e.target.value)}
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    শুধুমাত্র এই সংখ্যক জিমেইল (Gmail) কাজ এপ্রুভ হলেই পেন্ডিং রেফার এক্টিভ হবে (FB/IG/Micro/Daily জবে হবে না)।
+                  </p>
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-300 mb-1.5">Referral Domain</label>
@@ -2444,8 +2694,28 @@ export default function Admin() {
                         <p className="text-xs text-slate-400">{sub.user?.email}</p>
                       </div>
                       <div>
-                        <p className="text-xs text-slate-500 mb-1">Reward Value</p>
-                        <p className="text-lg font-bold text-emerald-400">৳{sub.price_at_submission}</p>
+                        <p className="text-xs text-slate-500 mb-1">
+                          {submissionsTab === 'Pending' && (!sub.table_source || sub.table_source === 'submissions')
+                            ? 'Approve Reward Amount (৳ পরিবর্তনযোগ্য)'
+                            : 'Reward Value'}
+                        </p>
+                        {submissionsTab === 'Pending' && (!sub.table_source || sub.table_source === 'submissions') ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-emerald-400 font-bold text-base">৳</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              value={editingSubAmounts[sub.id] ?? String(sub.price_at_submission ?? 0)}
+                              onChange={(e) =>
+                                setEditingSubAmounts((prev) => ({ ...prev, [sub.id]: e.target.value }))
+                              }
+                              className="w-28 bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1 text-base font-bold text-emerald-400 outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <p className="text-lg font-bold text-emerald-400">৳{sub.price_at_submission}</p>
+                        )}
                       </div>
                     </div>
 
@@ -2567,6 +2837,14 @@ export default function Admin() {
               <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
                 <button
                   type="button"
+                  onClick={() => fetchWithdrawalsData()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700 transition active:scale-95"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+                  Refresh
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowWithdrawControlsInTab((prev) => !prev)}
                   className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black border transition active:scale-95 ${
                     showWithdrawControlsInTab
@@ -2579,7 +2857,7 @@ export default function Admin() {
                 </button>
                 <div className="bg-amber-400/10 border border-amber-400/20 rounded-xl px-4 py-2">
                   <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                    মোট পেন্ডিং: <span className="text-sm font-black text-white bg-amber-500 px-2.5 py-0.5 rounded-lg ml-1">{withdrawals.filter(w => w.status === 'Pending').length}টি</span>
+                    মোট পেন্ডিং: <span className="text-sm font-black text-white bg-amber-500 px-2.5 py-0.5 rounded-lg ml-1">{pendingWithdrawalsCount}টি</span>
                   </p>
                 </div>
               </div>
@@ -2724,34 +3002,50 @@ export default function Admin() {
             )}
 
             {/* Withdrawals Sub-Tabs */}
-            <div className="flex gap-2 border-b border-slate-800 pb-4">
-              <button onClick={() => setWithdrawalsTab('Pending')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Pending' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>Pending</button>
-              <button onClick={() => setWithdrawalsTab('Approved')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Approved' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>Approved</button>
-              <button onClick={() => setWithdrawalsTab('Rejected')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Rejected' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>Rejected</button>
+            <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-4">
+              <button onClick={() => setWithdrawalsTab('Pending')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Pending' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>
+                Pending ({pendingWithdrawalsCount})
+              </button>
+              <button onClick={() => setWithdrawalsTab('Approved')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Approved' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>
+                Approved / Paid ({approvedWithdrawalsCount})
+              </button>
+              <button onClick={() => setWithdrawalsTab('Rejected')} className={`px-4 py-2 rounded-xl text-xs font-bold transition ${withdrawalsTab === 'Rejected' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>
+                Rejected ({rejectedWithdrawalsCount})
+              </button>
             </div>
 
-            {withdrawals.filter(w => w.status === withdrawalsTab).length === 0 ? (
-               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center">
-                 <CreditCard className="w-12 h-12 text-slate-700 mx-auto mb-4" />
-                 <h3 className="text-lg font-bold text-slate-400">No {withdrawalsTab.toLowerCase()} withdrawals</h3>
-                 <p className="text-sm text-slate-500 mt-2">There are no {withdrawalsTab.toLowerCase()} withdrawal requests here currently.</p>
-               </div>
-            ) : (
-              withdrawals.filter(w => w.status === withdrawalsTab).map((withd) => {
-                const requestedAmount = Number(withd.amount);
-                const methodCfg = withdrawSettings[withd.paymentMethod as WithdrawMethodName];
+            {(() => {
+              const filteredWithdrawals = withdrawals.filter(
+                (w) => normalizeWithdrawalStatus(w.status) === withdrawalsTab
+              );
+
+              if (filteredWithdrawals.length === 0) {
+                return (
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center">
+                    <CreditCard className="w-12 h-12 text-slate-700 mx-auto mb-4" />
+                    <h3 className="text-lg font-bold text-slate-400">No {withdrawalsTab.toLowerCase()} withdrawals</h3>
+                    <p className="text-sm text-slate-500 mt-2">There are no {withdrawalsTab.toLowerCase()} withdrawal requests here currently.</p>
+                  </div>
+                );
+              }
+
+              return filteredWithdrawals.map((withd) => {
+                const requestedAmount = Number(withd.amount || 0);
+                const methodCfg = resolveWithdrawMethodConfig(withd.paymentMethod, withdrawSettings);
                 const feeDeduction = getFeeForAmount(requestedAmount, methodCfg);
-                const payableAmount = requestedAmount - feeDeduction;
+                const payableAmount = Math.max(0, requestedAmount - feeDeduction);
+                const normalizedStatus = normalizeWithdrawalStatus(withd.status);
+                const isBkash = String(withd.paymentMethod || '').trim().toLowerCase() === 'bkash';
 
                 return (
                   <div key={withd.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col gap-4 hover:border-slate-700 transition">
                     <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                       <div className="flex items-center gap-2">
-                        <span className={`px-3 py-1 text-[10px] uppercase tracking-wider font-black rounded-full ${withd.paymentMethod === 'bKash' ? 'bg-pink-500/10 text-pink-400 border border-pink-500/20' : 'bg-orange-500/10 text-orange-400 border border-orange-500/20'}`}>
+                        <span className={`px-3 py-1 text-[10px] uppercase tracking-wider font-black rounded-full ${isBkash ? 'bg-pink-500/10 text-pink-400 border border-pink-500/20' : 'bg-orange-500/10 text-orange-400 border border-orange-500/20'}`}>
                           {withd.paymentMethod} Payment
                         </span>
-                        <span className={`px-2 py-0.5 text-[10px] uppercase font-bold rounded-full ${withd.status === 'Pending' ? 'bg-amber-500/10 text-amber-400' : withd.status === 'Approved' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
-                          {withd.status}
+                        <span className={`px-2 py-0.5 text-[10px] uppercase font-bold rounded-full ${normalizedStatus === 'Pending' ? 'bg-amber-500/10 text-amber-400' : normalizedStatus === 'Approved' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
+                          {String(withd.status || normalizedStatus)}
                         </span>
                       </div>
                       <span className="text-xs text-slate-400 font-bold font-mono">{formatDateTime(withd.created_at)}</span>
@@ -2760,14 +3054,24 @@ export default function Admin() {
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-950 p-4 rounded-xl border border-slate-850">
                       <div>
                         <p className="text-[10px] text-slate-400 uppercase tracking-wider font-extrabold mb-1">User Details (গ্রাহক)</p>
-                        <p className="text-sm font-black text-white">{withd.user?.fullName}</p>
-                        <p className="text-xs text-slate-300 font-medium font-mono mt-0.5">{withd.user?.email}</p>
+                        <p className="text-sm font-black text-white">{withd.user?.fullName || 'Unknown User'}</p>
+                        {withd.user?.telegramUsername && (
+                          <p className="text-xs text-sky-400 font-mono mt-0.5">@{withd.user.telegramUsername}</p>
+                        )}
+                        {withd.user?.email && (
+                          <p className="text-xs text-slate-300 font-medium font-mono mt-0.5 break-all">{withd.user.email}</p>
+                        )}
                       </div>
                       <div>
                         <p className="text-[10px] text-slate-400 uppercase tracking-wider font-extrabold mb-1">Transfer To (নাম্বার)</p>
                         <p className="text-base font-black text-amber-400 flex items-center gap-2 font-mono">
-                          {withd.accountNumber}
-                          <Copy className="w-4 h-4 cursor-pointer text-slate-400 hover:text-white transition" onClick={() => navigator.clipboard.writeText(withd.accountNumber)} />
+                          {withd.accountNumber || 'N/A'}
+                          {withd.accountNumber && (
+                            <Copy
+                              className="w-4 h-4 cursor-pointer text-slate-400 hover:text-white transition"
+                              onClick={() => copyTextSafely(withd.accountNumber)}
+                            />
+                          )}
                         </p>
                       </div>
                       <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800/80">
@@ -2827,8 +3131,8 @@ export default function Admin() {
                     )}
                   </div>
                 );
-              })
-            )}
+              });
+            })()}
           </div>
         )}
 
@@ -4145,6 +4449,7 @@ export default function Admin() {
           <ReferralsAdminPanel
             referrals={referralsList}
             defaultBonus={Number(settings?.referral_bonus || 5.0)}
+            requiredGmailCount={Math.max(1, Math.floor(Number(settings?.referral_required_gmail_count || 1)))}
             onApproveReferral={handleApproveReferral}
             onExpireReferral={handleExpireReferral}
             actioningId={actioningId}

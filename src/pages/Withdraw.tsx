@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Loader2, CheckCircle2, AlertTriangle, Lock, ShieldCheck, Users, X, ArrowRight, Clock } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle2, AlertTriangle, Lock, ShieldCheck, Users, X, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { sendTelegramMessage } from '../lib/telegram';
@@ -311,10 +311,6 @@ export default function Withdraw() {
     );
   }
 
-  const refReq = withdrawSettings.referral_requirement;
-  const isRefReqEnabled = Boolean(refReq?.enabled && refReq.required_count > 0);
-  const meetsRefReq = !isRefReqEnabled || referralStats.activeCount >= (refReq?.required_count || 0);
-
   return (
     <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 pb-20 transition-colors duration-200">
       {/* Floating Toast Alert */}
@@ -378,53 +374,6 @@ export default function Withdraw() {
                 </div>
                 <p className="text-3xl sm:text-4xl font-black flex items-center gap-1">
                   <span className="text-xl font-normal text-indigo-100">৳</span> {profile?.balance?.toFixed(2) || '0.00'}
-                </p>
-              </div>
-
-              {/* Active vs Pending Referrals Status Card */}
-              <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-850 p-5 rounded-2xl space-y-3 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                    রেফারেল স্ট্যাটাস (Referral Status)
-                  </p>
-                  {isRefReqEnabled && (
-                    <span
-                      className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
-                        meetsRefReq
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
-                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
-                      }`}
-                    >
-                      {meetsRefReq ? 'শর্ত পূরণ হয়েছে' : `প্রয়োজন: ${refReq?.required_count} Active`}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                      সফল (Active)
-                    </p>
-                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      {referralStats.activeCount} টি
-                      {isRefReqEnabled && (
-                        <span className="text-xs font-bold opacity-75"> / {refReq?.required_count}</span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> অপেক্ষমান (Pending)
-                    </p>
-                    <p className="text-lg font-black text-amber-700 dark:text-amber-300 mt-0.5">
-                      {referralStats.pendingCount} টি
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-relaxed">
-                  শুধুমাত্র <span className="text-emerald-600 dark:text-emerald-400">Active (Completed)</span> রেফার উইথড্র শর্তে গণনা হয়। Pending রেফাররা অন্তত ১টি কাজ সম্পন্ন করলেই Active হবে।
                 </p>
               </div>
 
@@ -728,7 +677,7 @@ export default function Withdraw() {
 
                   {pendingCurrent > 0 && (
                     <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/25 rounded-xl p-3 text-xs font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
-                      আপনার <span className="text-amber-700 dark:text-amber-300 font-black">{pendingCurrent} টি</span> পেন্ডিং রেফার রয়েছে (পেন্ডিং রেফার Active হিসেবে গণনা হয় না)। তারা যেকোনো ১টি কাজ সম্পন্ন করলেই সফল (Active) রেফার হিসেবে গণনা হবে।
+                      আপনার <span className="text-amber-700 dark:text-amber-300 font-black">{pendingCurrent} টি</span> পেন্ডিং রেফার রয়েছে (পেন্ডিং রেফার Active হিসেবে গণনা হয় না)। তারা জিমেইল (Gmail) কাজ এপ্রুভ করালেই সফল (Active) রেফার হিসেবে গণনা হবে।
                     </div>
                   )}
 

@@ -350,7 +350,7 @@ Deno.serve(async (req: Request) => {
         const safeReferredName = escapeHtml(referredUserName);
 
         if (isInsertPending) {
-          messageHtml = `👥 নতুন রেফার! আপনার রেফারেল লিংক থেকে <b>${safeReferredName}</b> জয়েন করেছেন (অবস্থা: Pending)। তিনি একটি সঠিক জিমেইল/কাজ সম্পন্ন করলেই আপনার রেফারেল বোনাস ওয়ালেটে যোগ হবে!`;
+          messageHtml = `👥 নতুন রেফার! আপনার রেফারেল লিংক থেকে <b>${safeReferredName}</b> জয়েন করেছেন (অবস্থা: Pending)। তিনি জিমেইলের কাজ এপ্রুভ করালেই আপনার রেফারেল বোনাস ওয়ালেটে যোগ হবে!`;
         } else if (isStatusCompleted) {
           const bonusNum =
             extractNumericAmount(record.reward_amount, record.reward, record.amount) ?? 5;

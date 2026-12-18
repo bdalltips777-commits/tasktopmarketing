@@ -33,6 +33,7 @@ export function normalizeReferralCategory(status: unknown): NormalizedReferralCa
 interface ReferralsAdminPanelProps {
   referrals: ReferralAdminRow[];
   defaultBonus: number;
+  requiredGmailCount?: number;
   onApproveReferral: (ref: ReferralAdminRow) => Promise<void>;
   onExpireReferral: (ref: ReferralAdminRow) => Promise<void>;
   actioningId: string | null;
@@ -42,6 +43,7 @@ interface ReferralsAdminPanelProps {
 export default function ReferralsAdminPanel({
   referrals,
   defaultBonus,
+  requiredGmailCount = 1,
   onApproveReferral,
   onExpireReferral,
   actioningId,
@@ -103,7 +105,7 @@ export default function ReferralsAdminPanel({
               Referral Verification &amp; Approval
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              নতুন ইউজার অন্তত ১টি কাজ কমপ্লিট করলে অটো-অ্যাপ্রুভ/কমপ্লিটেড হবে, অথবা আপনি এখান থেকে সরাসরি ভেরিফাই করে বোনাস (৳{defaultBonus.toFixed(2)}) অ্যাপ্রুভ / বাতিল করতে পারবেন।
+              নতুন ইউজার অন্তত <span className="text-emerald-300 font-bold">{requiredGmailCount}টি জিমেইল (Gmail)</span> কাজ এপ্রুভ করালে রেফার অটো-এক্টিভ হবে (FB, IG, Micro বা Daily জবে রেফার এক্টিভ হবে না)। অথবা আপনি এখান থেকে সরাসরি ভেরিফাই করে বোনাস (৳{defaultBonus.toFixed(2)}) অ্যাপ্রুভ / বাতিল করতে পারবেন।
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -241,13 +243,15 @@ export default function ReferralsAdminPanel({
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <span
                           className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                            ref.gmail_approved_count > 0
+                            ref.gmail_approved_count >= requiredGmailCount
                               ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                              : ref.gmail_approved_count > 0
+                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
                               : 'bg-slate-900 text-slate-400 border-slate-700'
                           }`}
                         >
                           <Mail className="w-3 h-3" />
-                          Tasks Approved: {ref.gmail_approved_count}
+                          Gmail Approved: {ref.gmail_approved_count} / {requiredGmailCount}
                         </span>
                         <span className="text-[10px] text-slate-500">{formatDateTime(ref.created_at)}</span>
                       </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Users, Copy, Check, Loader2, Info } from 'lucide-react';
+import { ArrowLeft, Users, Copy, Check, Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 import { getUserReferralLink } from '../lib/telegramMiniApp';
@@ -11,6 +11,7 @@ export default function Refer() {
   const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState<any>({
     referral_bonus: 5.00,
+    referral_required_gmail_count: 1,
     referral_domain: 'tasktopmarketing.onrender.com'
   });
   const [loading, setLoading] = useState(true);
@@ -81,13 +82,27 @@ export default function Refer() {
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const { data: sData } = await supabase
-          .from('system_settings')
-          .select('*')
-          .eq('id', 1)
-          .single();
+        const [{ data: sData }, { data: refRule }] = await Promise.all([
+          supabase.from('system_settings').select('*').eq('id', 1).single(),
+          supabase.from('page_rules').select('rules_text').eq('page_type', 'referral_settings').maybeSingle(),
+        ]);
 
-        if (sData) setSettings(sData);
+        let requiredGmail = Number(sData?.referral_required_gmail_count || 0);
+        if ((!requiredGmail || requiredGmail < 1) && refRule?.rules_text) {
+          try {
+            const parsed = JSON.parse(refRule.rules_text);
+            if (parsed?.required_gmail_count) {
+              requiredGmail = Number(parsed.required_gmail_count);
+            }
+          } catch {}
+        }
+
+        if (sData) {
+          setSettings({
+            ...sData,
+            referral_required_gmail_count: Math.max(1, Math.floor(requiredGmail || 1)),
+          });
+        }
       } catch (e) {
         console.error('Error fetching settings:', e);
       }
@@ -97,6 +112,7 @@ export default function Refer() {
     fetchMyReferrals();
   }, [profile]);
 
+  const requiredGmailCount = Math.max(1, Math.floor(Number(settings?.referral_required_gmail_count || 1)));
   const referralLink = getUserReferralLink(profile, settings?.referral_domain);
 
   const handleCopy = async () => {
@@ -144,14 +160,9 @@ export default function Refer() {
              </div>
              
              <h2 className="text-3xl font-black text-slate-900 dark:text-white mb-2">Invite Friends</h2>
-             <p className="text-slate-600 dark:text-slate-400 font-bold text-xs sm:text-sm mb-4 leading-relaxed">
-               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং প্রতিটি সফল জিমেইল/ফেসবুক বিক্রিতে লাভ করুন <span className="text-indigo-600 dark:text-indigo-400 font-extrabold">৳{settings?.referral_bonus || '0.00'}</span> বোনাস!
+             <p className="text-slate-600 dark:text-slate-400 font-bold text-xs sm:text-sm mb-6 leading-relaxed">
+               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং রেফারকৃত বন্ধুর জিমেইল (Gmail) কাজ এপ্রুভ হলেই লাভ করুন <span className="text-indigo-600 dark:text-indigo-400 font-extrabold">৳{settings?.referral_bonus || '0.00'}</span> বোনাস!
              </p>
-
-             <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/20 rounded-xl p-3 mb-6 text-left flex items-start gap-2">
-               <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-               <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">সফল রেফার হতে একটি জিমেইলের কাজ সম্পূর্ণ করতে হবে।</p>
-             </div>
              
              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl p-4 flex gap-2 items-center">
                <input 
@@ -209,9 +220,10 @@ export default function Refer() {
                     resolvedRef.referral_status || resolvedRef.status || ''
                   ).trim().toLowerCase();
                   const isCompleted =
-                    normalizedStatus === 'completed' || normalizedStatus === 'approved';
-                  const isPending =
-                    normalizedStatus === 'pending' || normalizedStatus === 'active';
+                    normalizedStatus === 'completed' ||
+                    normalizedStatus === 'approved' ||
+                    normalizedStatus === 'active';
+                  const isPending = normalizedStatus === 'pending';
                   const isExpired =
                     normalizedStatus === 'expired' || normalizedStatus === 'rejected';
 
@@ -230,11 +242,11 @@ export default function Refer() {
                       <div className="shrink-0">
                         {isCompleted ? (
                           <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20">
-                            সফল (Completed)
+                            সফল (Active)
                           </span>
                         ) : isPending ? (
                           <span
-                            title="প্রথম কাজ সম্পন্ন করার জন্য অপেক্ষমান"
+                            title={`${requiredGmailCount}টি জিমেইল কাজ এপ্রুভ হওয়ার জন্য অপেক্ষমান`}
                             className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20"
                           >
                             অপেক্ষমান (Pending)
