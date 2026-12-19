@@ -158,7 +158,7 @@ export default function DailyJob() {
       }
       
       const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> Daily Job\n👤 <b>User:</b> ${user?.email || activeUserId}\n📝 <b>Job Title:</b> ${job.title}\n🔗 <b>Proof:</b> ${proofText}${proofImage ? '\n📸 <b>Screenshot Included!</b>' : ''}`;
-      sendTelegramMessage(message);
+      sendTelegramMessage(message, 'work_daily_job');
 
       setSubmissionFeedback(prev => ({ 
         ...prev, 
@@ -193,26 +193,27 @@ export default function DailyJob() {
   };
 
   return (
-    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 pb-20 relative transition-colors duration-200">
+    <div className="min-h-screen w-full overflow-x-clip bg-transparent dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 pb-20 relative transition-colors duration-200">
       <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-amber-100/75 via-fuchsia-50/35 to-transparent dark:from-slate-900 dark:via-transparent dark:to-transparent -z-10"></div>
       
       <header className="sticky top-0 z-10 backdrop-blur-md bg-white/85 dark:bg-slate-950/70 border-b border-amber-200/80 dark:border-slate-900">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link to="/" className="p-3 bg-amber-50 dark:bg-slate-900 hover:bg-amber-100 dark:hover:bg-slate-800 border border-amber-200 dark:border-slate-800 rounded-2xl shadow-sm transition"><ArrowLeft className="w-5 h-5 text-amber-800 dark:text-slate-300" /></Link>
-            <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">Daily Jobs (ডেইলি জব)</h1>
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <Link to="/" className="p-2.5 sm:p-3 bg-amber-50 dark:bg-slate-900 hover:bg-amber-100 dark:hover:bg-slate-800 border border-amber-200 dark:border-slate-800 rounded-2xl shadow-sm transition shrink-0"><ArrowLeft className="w-5 h-5 text-amber-800 dark:text-slate-300" /></Link>
+            <h1 className="text-base sm:text-xl font-black text-slate-900 dark:text-white truncate">Daily Jobs (ডেইলি জব)</h1>
           </div>
           <Link 
             to="/history?filter=daily_job" 
-            className="flex items-center gap-2 px-3.5 py-2 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-500/25 rounded-xl text-xs font-bold transition"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-500/25 rounded-xl text-[11px] sm:text-xs font-bold transition shrink-0 whitespace-nowrap"
           >
-            <History className="w-4 h-4" />
-            <span>হিস্টোরি (History)</span>
+            <History className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">হিস্টোরি</span>
+            <span className="hidden sm:inline">হিস্টোরি (History)</span>
           </Link>
         </div>
       </header>
 
-      <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-7xl mx-auto">
+      <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-6 max-w-7xl mx-auto">
         {loading ? (
           <div className="flex justify-center p-12">
             <Loader2 className="w-8 h-8 animate-spin text-amber-600 dark:text-amber-500" />
@@ -221,39 +222,39 @@ export default function DailyJob() {
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="max-w-xl mx-auto text-center p-12 bg-gradient-to-br from-amber-50/80 via-white to-fuchsia-50/70 dark:bg-none dark:bg-slate-900 border border-amber-200/90 dark:border-slate-850 rounded-[2rem] shadow-lg dark:shadow-xl"
+            className="max-w-xl mx-auto text-center p-8 sm:p-12 bg-gradient-to-br from-amber-50/80 via-white to-fuchsia-50/70 dark:bg-none dark:bg-slate-900 border border-amber-200/90 dark:border-slate-850 rounded-[2rem] shadow-lg dark:shadow-xl"
           >
-            <p className="text-slate-700 dark:text-slate-400 font-semibold text-lg">আপাতত ডেইলি জব এর কাজ নেই, সামনে আসছে...</p>
+            <p className="text-slate-700 dark:text-slate-400 font-semibold text-base sm:text-lg break-words">আপাতত ডেইলি জব এর কাজ নেই, সামনে আসছে...</p>
           </motion.div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6 items-start min-w-0">
           {jobs.map((job, idx) => (
             <motion.div 
               key={job.id} 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.05 }}
-              className="bg-gradient-to-br from-amber-50/75 via-white to-fuchsia-50/55 dark:bg-none dark:bg-slate-900 border border-amber-200/90 dark:border-slate-800 rounded-[2rem] p-6 shadow-lg shadow-amber-900/5 dark:shadow-xl flex flex-col justify-between h-full"
+              className="w-full min-w-0 overflow-hidden bg-gradient-to-br from-amber-50/75 via-white to-fuchsia-50/55 dark:bg-none dark:bg-slate-900 border border-amber-200/90 dark:border-slate-800 rounded-[2rem] p-4 sm:p-6 shadow-lg shadow-amber-900/5 dark:shadow-xl flex flex-col justify-between h-full"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4 mb-4">
-                <div>
+              <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-slate-800 pb-4 mb-4 min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-white">{job.title}</h2>
+                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words [overflow-wrap:anywhere]">{job.title}</h2>
                     {job.require_screenshot && (
-                      <span className="px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                      <span className="px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 max-w-full break-words">
                         📸 স্ক্রিনশট দেওয়া বাধ্যতামূলক
                       </span>
                     )}
                   </div>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 whitespace-pre-wrap leading-relaxed">{job.description}</p>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">{job.description}</p>
                 </div>
-                <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/20 px-4 py-2 rounded-xl shrink-0">
+                <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/20 px-3 sm:px-4 py-2 rounded-xl shrink-0">
                   <p className="text-[10px] text-amber-700 dark:text-amber-400 uppercase font-black tracking-wider mb-0.5 text-center">Reward</p>
-                  <p className="text-lg font-bold text-amber-700 dark:text-amber-300">৳{job.reward_amount}</p>
+                  <p className="text-base sm:text-lg font-bold text-amber-700 dark:text-amber-300 tabular-nums">৳{job.reward_amount}</p>
                 </div>
               </div>
 
-              <form onSubmit={(e) => handleSubmitProof(e, job)} className="space-y-4">
+              <form onSubmit={(e) => handleSubmitProof(e, job)} className="space-y-4 min-w-0">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-2">
                     Submit Proof Text (প্রমাণ হিসেবে লিংক বা ইউজারনেম দিন)
@@ -281,31 +282,31 @@ export default function DailyJob() {
                   </div>
                   
                   {proofImages[job.id] ? (
-                    <div className="relative rounded-xl overflow-hidden border border-amber-400/50 dark:border-amber-500/40 bg-slate-50 dark:bg-slate-950 p-2 flex items-center gap-3">
+                    <div className="relative min-w-0 rounded-xl overflow-hidden border border-amber-400/50 dark:border-amber-500/40 bg-slate-50 dark:bg-slate-950 p-2 flex items-center gap-3">
                       <img 
                         src={proofImages[job.id]!} 
                         alt="Preview" 
-                        className="h-20 w-20 object-cover rounded-lg border border-slate-200 dark:border-slate-800"
+                        className="h-20 w-20 object-cover rounded-lg border border-slate-200 dark:border-slate-800 shrink-0"
                       />
-                      <div className="flex-1">
-                        <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                          <ImageIcon className="w-3.5 h-3.5" /> স্ক্রিনশট সিলেক্ট হয়েছে
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 break-words">
+                          <ImageIcon className="w-3.5 h-3.5 shrink-0" /> স্ক্রিনশট সিলেক্ট হয়েছে
                         </p>
                         <p className="text-[10px] text-slate-500 mt-1">জমা দিতে রেডি</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleImageChange(job.id, null)}
-                        className="p-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-lg transition"
+                        className="p-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-lg transition shrink-0"
                         title="ছবি মুছে ফেলুন"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                   ) : (
-                    <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-amber-500/50 rounded-xl bg-slate-50 dark:bg-slate-950/50 cursor-pointer transition group">
-                      <ImageIcon className="w-6 h-6 text-slate-400 dark:text-slate-500 group-hover:text-amber-600 dark:group-hover:text-amber-400 mb-1 transition" />
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-200">
+                    <label className="flex flex-col items-center justify-center p-4 text-center border-2 border-dashed border-slate-300 dark:border-slate-800 hover:border-amber-500/50 rounded-xl bg-slate-50 dark:bg-slate-950/50 cursor-pointer transition group">
+                      <ImageIcon className="w-6 h-6 text-slate-400 dark:text-slate-500 group-hover:text-amber-600 dark:group-hover:text-amber-400 mb-1 transition shrink-0" />
+                      <span className="text-xs font-bold text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-200 break-words">
                         গ্যালারি থেকে কাজের প্রুফ স্ক্রিনশট সিলেক্ট করুন {job.require_screenshot ? '(বাধ্যতামূলক)' : '(ঐচ্ছিক)'}
                       </span>
                       <input 
@@ -319,7 +320,7 @@ export default function DailyJob() {
                 </div>
 
                 {submissionFeedback[job.id] && (
-                  <div className={`p-3.5 rounded-xl text-xs font-bold border ${
+                  <div className={`p-3.5 rounded-xl text-xs font-bold border break-words [overflow-wrap:anywhere] ${
                     submissionFeedback[job.id].type === 'success' 
                       ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20' 
                       : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20'

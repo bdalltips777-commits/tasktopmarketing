@@ -21,6 +21,8 @@ import {
   RotateCcw,
   CheckCircle2,
   XCircle,
+  Gift,
+  CreditCard,
 } from 'lucide-react';
 
 interface TargetsAndSpinAdminProps {
@@ -149,6 +151,40 @@ export default function TargetsAndSpinAdmin({
       segments: [...currentTierCfg.segments, created],
     });
     setNewSeg({ label: '', reward: '0', weight: '10', color: '#e11d48' });
+  };
+
+  const freeSegments = Array.isArray(spinConfig.free_segments) ? spinConfig.free_segments : [];
+
+  const handleUpdateFreeSegment = (id: string, patch: Partial<LuckySpinSegment>) => {
+    onChangeSpinConfig({
+      ...spinConfig,
+      free_segments: freeSegments.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    });
+  };
+
+  const handleDeleteFreeSegment = (id: string) => {
+    if (freeSegments.length <= 2) return;
+    onChangeSpinConfig({
+      ...spinConfig,
+      free_segments: freeSegments.filter((s) => s.id !== id),
+    });
+  };
+
+  const handleAddFreeSegment = () => {
+    const rewardNum = Math.max(0, Number(newSeg.reward) || 0);
+    const weightNum = Math.max(1, Number(newSeg.weight) || 10);
+    const created: LuckySpinSegment = {
+      id: `free_seg_${Date.now()}`,
+      label: newSeg.label.trim() || `৳${rewardNum}`,
+      reward: rewardNum,
+      weight: weightNum,
+      color: newSeg.color || '#059669',
+    };
+    onChangeSpinConfig({
+      ...spinConfig,
+      free_segments: [...freeSegments, created],
+    });
+    setNewSeg({ label: '', reward: '0', weight: '10', color: '#059669' });
   };
 
   return (
@@ -452,6 +488,219 @@ export default function TargetsAndSpinAdmin({
           </div>
         </div>
 
+        {/* Spin Mode Switcher: Manual Paid Card vs Free Daily Spin */}
+        <div className="bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div>
+            <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              স্পিন মোড নির্বাচন করুন (Spin Mode Switch)
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              যে কোনো সময় ম্যানুয়াল (পেইড কার্ড) স্পিন অথবা ফ্রি ডেইলি স্পিন মোডে সুইচ করে Save Lucky Spin বাটনে ক্লিক করুন।
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onChangeSpinConfig({ ...spinConfig, mode: 'paid' })}
+              className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer ${
+                spinConfig.mode !== 'free'
+                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500 text-slate-900 dark:text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
+                  <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  ম্যানুয়াল স্পিন (Paid Card)
+                </span>
+                {spinConfig.mode !== 'free' && (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">
+                    চালু
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                ইউজাররা Starter / Classic / Premium স্পিন কার্ড কিনে স্পিন করবে।
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChangeSpinConfig({ ...spinConfig, mode: 'free' })}
+              className={`p-4 rounded-2xl border-2 text-left transition cursor-pointer ${
+                spinConfig.mode === 'free'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-slate-900 dark:text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
+                  <Gift className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ফ্রি স্পিন (Daily Free)
+                </span>
+                {spinConfig.mode === 'free' && (
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-white">
+                    চালু
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                ইউজাররা কোনো টাকা ছাড়াই প্রতিদিন নির্দিষ্ট সংখ্যক ফ্রি স্পিন করতে পারবে।
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {spinConfig.mode === 'free' ? (
+          <div className="space-y-5">
+            {/* Free Daily Limit Control */}
+            <div className="bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-black text-emerald-900 dark:text-emerald-300">
+                  ডেইলি ফ্রি স্পিনের সংখ্যা (Daily Free Limit)
+                </p>
+                <p className="text-xs font-bold text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">
+                  প্রতিদিন রাত ১২টায় (BD Time) প্রতি ইউজারের ফ্রি স্পিন রিসেট হবে।
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {[1, 2, 3, 5].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      onChangeSpinConfig({ ...spinConfig, free_daily_limit: preset })
+                    }
+                    className={`px-3 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+                      spinConfig.free_daily_limit === preset
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                    }`}
+                  >
+                    {preset}টি
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={spinConfig.free_daily_limit}
+                  onChange={(e) =>
+                    onChangeSpinConfig({
+                      ...spinConfig,
+                      free_daily_limit: Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1))),
+                    })
+                  }
+                  className="w-20 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 focus:border-emerald-500 rounded-xl px-3 py-2 text-sm font-black text-emerald-700 dark:text-emerald-300 outline-none text-center"
+                />
+              </div>
+            </div>
+
+            {/* Free Spin Wheel Segments */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                ফ্রি স্পিন হুইল স্লটসমূহ ({freeSegments.length}টি)
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {freeSegments.map((seg) => (
+                  <div
+                    key={seg.id}
+                    className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center gap-2.5"
+                  >
+                    <input
+                      type="color"
+                      value={seg.color}
+                      onChange={(e) => handleUpdateFreeSegment(seg.id, { color: e.target.value })}
+                      className="w-8 h-8 rounded-lg bg-transparent border border-slate-300 dark:border-slate-700 cursor-pointer shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={seg.label}
+                      onChange={(e) => handleUpdateFreeSegment(seg.id, { label: e.target.value })}
+                      placeholder="Label"
+                      className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white font-bold outline-none"
+                    />
+                    <div className="w-20">
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        value={seg.reward}
+                        onChange={(e) =>
+                          handleUpdateFreeSegment(seg.id, { reward: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        title="পুরস্কার (৳)"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-black outline-none"
+                      />
+                    </div>
+                    <div className="w-16">
+                      <input
+                        type="number"
+                        min={1}
+                        value={seg.weight}
+                        onChange={(e) =>
+                          handleUpdateFreeSegment(seg.id, { weight: Math.max(1, Number(e.target.value) || 1) })
+                        }
+                        title="Chance Weight"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1.5 text-xs text-amber-600 dark:text-amber-300 font-bold outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={freeSegments.length <= 2}
+                      onClick={() => handleDeleteFreeSegment(seg.id)}
+                      className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-600 text-rose-600 dark:text-rose-400 hover:text-white disabled:opacity-30 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-slate-50 dark:bg-slate-950/40 border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="color"
+                  value={newSeg.color}
+                  onChange={(e) => setNewSeg((p) => ({ ...p, color: e.target.value }))}
+                  className="w-8 h-8 rounded-lg bg-transparent border border-slate-300 dark:border-slate-700 cursor-pointer"
+                />
+                <input
+                  type="text"
+                  placeholder="নতুন স্লট (যেমন ৳2)"
+                  value={newSeg.label}
+                  onChange={(e) => setNewSeg((p) => ({ ...p, label: e.target.value }))}
+                  className="flex-1 min-w-[140px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white outline-none"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  placeholder="টাকা (৳)"
+                  value={newSeg.reward}
+                  onChange={(e) => setNewSeg((p) => ({ ...p, reward: e.target.value }))}
+                  className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-bold outline-none"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Weight"
+                  value={newSeg.weight}
+                  onChange={(e) => setNewSeg((p) => ({ ...p, weight: e.target.value }))}
+                  className="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-amber-600 dark:text-amber-300 font-bold outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddFreeSegment}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold flex items-center gap-1 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" /> স্লট যোগ
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+
         {/* 3-Tier Switcher */}
         <div className="grid grid-cols-3 gap-3">
           {SPIN_TIER_ORDER.map((tKey) => {
@@ -498,7 +747,7 @@ export default function TargetsAndSpinAdmin({
                 {currentTierCfg.name} ({currentTierCfg.subtitle}) চালু
               </p>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {currentTierCfg.enabled ? 'ইউজার খেলতে পারবে' : 'বন্ধ থাকবে'}
+                {currentTierCfg.enabled ? 'ইউজার পেজে দেখাবে' : 'ইউজার পেজ থেকে লুকানো থাকবে'}
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
@@ -649,6 +898,8 @@ export default function TargetsAndSpinAdmin({
             </button>
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

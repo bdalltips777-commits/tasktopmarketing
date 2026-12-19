@@ -23,7 +23,33 @@ const HANDLED_TABLES = new Set([
   'withdrawals',
 ]);
 
+const DISPATCH_ALLOWED_EVENTS = new Set([
+  'general',
+  'auth_login',
+  'auth_login_blocked',
+  'auth_signup',
+  'work_account_sell',
+  'work_daily_job',
+  'work_micro_job',
+  'withdraw_request',
+  'deposit_request',
+  'deposit_approved',
+  'deposit_rejected',
+  'verification_fee_submit',
+  'verification_fee_approved',
+  'verification_fee_rejected',
+  'account_suspended',
+  'account_recovered',
+  'spin_paid',
+  'spin_free',
+]);
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface TelegramSettingsConfig {
+  enabled?: boolean;
+  events?: Record<string, boolean | { enabled?: boolean }>;
+}
 
 interface WebhookRecord {
   id?: string;
@@ -33,16 +59,25 @@ interface WebhookRecord {
   code_id?: string;
   job_id?: string;
   type?: string;
+  tier?: string;
+  is_free?: boolean;
   status?: string;
   amount?: number | string | null;
   reward?: number | string | null;
   reward_amount?: number | string | null;
   price_at_submission?: number | string | null;
+  win_amount?: number | string | null;
+  spin_cost?: number | string | null;
+  bonus_amount?: number | string | null;
   prize?: number | string | null;
+  segment_label?: string | null;
   [key: string]: unknown;
 }
 
 interface SupabaseWebhookPayload {
+  action?: 'dispatch' | string;
+  event_key?: string;
+  text?: string;
   type?: 'INSERT' | 'UPDATE' | 'DELETE' | string;
   table?: string;
   schema?: string;
@@ -109,7 +144,7 @@ async function sendTelegramHtmlMessage(
   botToken: string,
   chatId: string,
   htmlText: string
-): Promise<{ sent: boolean; status?: number }> {
+): Promise<{ sent: boolean; status?: number; error?: string }> {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
   const resp = await fetch(url, {
     method: 'POST',
@@ -124,10 +159,40 @@ async function sendTelegramHtmlMessage(
   if (!resp.ok) {
     const errText = await resp.text().catch(() => 'Unknown Telegram API error');
     console.error('Telegram sendMessage failed:', resp.status, errText);
-    return { sent: false, status: resp.status };
+    return { sent: false, status: resp.status, error: errText };
   }
 
   return { sent: true, status: resp.status };
+}
+
+function isEventEnabled(cfg: TelegramSettingsConfig | null, eventKey: string): boolean {
+  if (!cfg) return true;
+  if (cfg.enabled === false) return false;
+  if (!eventKey || !cfg.events) return true;
+
+  const rule = cfg.events[eventKey];
+  if (typeof rule === 'boolean') return rule;
+  if (rule && typeof rule === 'object') return rule.enabled !== false;
+  return true;
+}
+
+async function loadTelegramSettings(
+  supabaseAdmin: ReturnType<typeof createClient>
+): Promise<TelegramSettingsConfig | null> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('telegram_settings')
+      .select('config')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (error || !data?.config || typeof data.config !== 'object') {
+      return null;
+    }
+    return data.config as TelegramSettingsConfig;
+  } catch {
+    return null;
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -143,16 +208,63 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN');
+    const envBotToken = String(Deno.env.get('TELEGRAM_BOT_TOKEN') || '').trim();
+    const envChatId = String(Deno.env.get('TELEGRAM_CHAT_ID') || '').trim();
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    if (!botToken || !supabaseUrl || !supabaseServiceRoleKey) {
-      console.error('Missing required server secrets for telegram-notify.');
+    if (!supabaseUrl || !supabaseServiceRoleKey) {
+      console.error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY for telegram-notify.');
       return json200({ ok: false, skipped: 'Missing server configuration' });
     }
 
-    // Optional webhook shared secret check if SUPABASE_WEBHOOK_SECRET is set
+    const payload = (await req.json().catch(() => null)) as SupabaseWebhookPayload | null;
+    if (!payload) {
+      return json200({ ok: true, skipped: 'Invalid JSON payload' });
+    }
+
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    // ====================================================================
+    // MODE 1: ADMIN ALERT DISPATCH (Uses env TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID)
+    // ====================================================================
+    if (payload.action === 'dispatch') {
+      const eventKey = String(payload.event_key || 'general').trim();
+      if (!DISPATCH_ALLOWED_EVENTS.has(eventKey)) {
+        return json200({ ok: true, skipped: `Unknown event_key: ${eventKey}` });
+      }
+
+      const text = String(payload.text || '').trim().slice(0, 4000);
+      if (!text) {
+        return json200({ ok: true, skipped: 'Empty message text' });
+      }
+
+      const cfg = await loadTelegramSettings(supabaseAdmin);
+      if (!isEventEnabled(cfg, eventKey)) {
+        return json200({
+          ok: true,
+          disabled: true,
+          skipped: `Disabled by admin settings: ${eventKey}`,
+        });
+      }
+
+      if (!envBotToken || !envChatId) {
+        return json200({ ok: false, skipped: 'Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret' });
+      }
+
+      const result = await sendTelegramHtmlMessage(envBotToken, envChatId, text);
+      return json200({
+        ok: result.sent,
+        event_key: eventKey,
+        telegram_status: result.status,
+      });
+    }
+
+    // ====================================================================
+    // MODE 2: SUPABASE DATABASE WEBHOOK (User personal telegram_id alerts)
+    // ====================================================================
     const expectedSecret = Deno.env.get('SUPABASE_WEBHOOK_SECRET');
     if (expectedSecret) {
       const providedSecret =
@@ -165,11 +277,6 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-    }
-
-    const payload = (await req.json().catch(() => null)) as SupabaseWebhookPayload | null;
-    if (!payload) {
-      return json200({ ok: true, skipped: 'Invalid JSON payload' });
     }
 
     const eventType = String(payload.type || '').trim().toUpperCase();
@@ -187,14 +294,11 @@ Deno.serve(async (req: Request) => {
       return json200({ ok: true, skipped: 'Unhandled event or table' });
     }
 
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
     const newStatus = String(record.status ?? '').trim().toLowerCase();
     const oldStatus = String(oldRecord?.status ?? '').trim().toLowerCase();
 
     let targetProfileId = '';
+    let userEventKey = '';
     let messageHtml: string | null = null;
 
     // 1. Task Submissions (submissions, daily_job_submissions, micro_job_submissions)
@@ -204,12 +308,14 @@ Deno.serve(async (req: Request) => {
 
       if (eventType === 'INSERT') {
         if (!newStatus || newStatus === 'pending') {
+          userEventKey = 'user_submission_pending';
           messageHtml =
             `⏳ আপনার কাজটি সফলভাবে জমা হয়েছে! বর্তমানে এটি অ্যাডমিন রিভিউয়ের জন্য পেন্ডিং (Pending) অবস্থায় আছে।\n\n` +
             `📌 <b>কাজের ধরন:</b> ${jobLabel}`;
         }
       } else if (eventType === 'UPDATE' && newStatus !== oldStatus) {
         if (newStatus === 'approved') {
+          userEventKey = 'user_submission_approved';
           let rewardNum = extractNumericAmount(
             record.reward_amount,
             record.reward,
@@ -217,7 +323,6 @@ Deno.serve(async (req: Request) => {
             record.amount
           );
 
-          // Fallback lookup for daily_jobs / micro_jobs reward if not stored on submission row
           if (
             rewardNum === null &&
             (table === 'daily_job_submissions' || table === 'micro_job_submissions') &&
@@ -243,6 +348,7 @@ Deno.serve(async (req: Request) => {
               `📌 <b>কাজের ধরন:</b> ${jobLabel}`;
           }
         } else if (newStatus === 'rejected') {
+          userEventKey = 'user_submission_rejected';
           messageHtml =
             `❌ দুঃখিত! আপনার জমাকৃত কাজটি রিজেক্ট (Rejected) করা হয়েছে।\n\n` +
             `📌 <b>কাজের ধরন:</b> ${jobLabel}`;
@@ -253,6 +359,7 @@ Deno.serve(async (req: Request) => {
     // 2. Gift Code Claims (gift_code_claims)
     else if (table === 'gift_code_claims') {
       if (eventType === 'INSERT') {
+        userEventKey = 'user_gift_code';
         targetProfileId = String(record.user_id || '').trim();
         let bonusNum = extractNumericAmount(record.amount, record.reward, record.reward_amount);
 
@@ -280,8 +387,14 @@ Deno.serve(async (req: Request) => {
     // 3. Daily Target Claims (daily_target_claims)
     else if (table === 'daily_target_claims') {
       if (eventType === 'INSERT') {
+        userEventKey = 'user_daily_target';
         targetProfileId = String(record.user_id || '').trim();
-        const bonusNum = extractNumericAmount(record.reward_amount, record.reward, record.amount);
+        const bonusNum = extractNumericAmount(
+          record.bonus_amount,
+          record.reward_amount,
+          record.reward,
+          record.amount
+        );
 
         if (bonusNum !== null && bonusNum > 0) {
           messageHtml = `🎯 দারুণ! আপনার ডেইলি টার্গেট পূরণ হয়েছে এবং <b>৳${escapeHtml(formatTaka(bonusNum))}</b> টার্গেট বোনাস আপনার ওয়ালেটে যোগ হয়েছে!`;
@@ -291,25 +404,36 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // 4. Lucky Spin Earnings (lucky_spin_logs)
+    // 4. Lucky Spin Earnings (lucky_spin_logs) — Supports win_amount & Free Spin!
     else if (table === 'lucky_spin_logs') {
       if (eventType === 'INSERT') {
         targetProfileId = String(record.user_id || '').trim();
+        const isFreeSpin =
+          Boolean(record.is_free) || String(record.tier || '').trim().toLowerCase() === 'free';
+        userEventKey = isFreeSpin ? 'user_spin_free' : 'user_spin_paid';
+
         const rewardNum = extractNumericAmount(
+          record.win_amount,
           record.reward,
           record.amount,
           record.reward_amount,
           record.prize
         );
 
-        if (rewardNum !== null) {
-          if (rewardNum > 0) {
-            messageHtml = `🎡 অভিনন্দন! লাকি স্পিন থেকে আপনি <b>৳${escapeHtml(formatTaka(rewardNum))}</b> বোনাস জিতেছেন এবং তা আপনার ওয়ালেটে যোগ হয়েছে!`;
+        if (isFreeSpin) {
+          if (rewardNum !== null && rewardNum > 0) {
+            messageHtml = `🎁 ফ্রি স্পিন সফল! আপনি ফ্রি স্পিন থেকে <b>৳${escapeHtml(formatTaka(rewardNum))}</b> বোনাস জিতেছেন এবং তা আপনার ওয়ালেটে যোগ হয়েছে!`;
+          } else {
+            messageHtml = `🎁 ফ্রি স্পিন সম্পন্ন! এই স্পিনে আপনি <b>৳0</b> পেয়েছেন। পরের দিন আবার ফ্রি স্পিন করার সুযোগ পাবেন!`;
           }
-        } else if (typeof record.prize === 'string' && record.prize.trim()) {
-          messageHtml = `🎡 অভিনন্দন! লাকি স্পিন থেকে আপনি <b>${escapeHtml(record.prize.trim())}</b> জিতেছেন এবং তা আপনার অ্যাকাউন্টে যোগ হয়েছে!`;
         } else {
-          messageHtml = `🎡 অভিনন্দন! লাকি স্পিন থেকে আপনি বোনাস জিতেছেন এবং তা আপনার ওয়ালেটে যোগ হয়েছে!`;
+          if (rewardNum !== null && rewardNum > 0) {
+            messageHtml = `🎡 অভিনন্দন! লাকি স্পিন থেকে আপনি <b>৳${escapeHtml(formatTaka(rewardNum))}</b> বোনাস জিতেছেন এবং তা আপনার ওয়ালেটে যোগ হয়েছে!`;
+          } else if (rewardNum === 0) {
+            messageHtml = `🎡 লাকি স্পিন সম্পন্ন! এই স্পিনে আপনি <b>৳0</b> পেয়েছেন। পরবর্তী স্পিনের জন্য শুভকামনা!`;
+          } else if (typeof record.segment_label === 'string' && record.segment_label.trim()) {
+            messageHtml = `🎡 লাকি স্পিন সম্পন্ন! ফলাফল: <b>${escapeHtml(record.segment_label.trim())}</b>`;
+          }
         }
       }
     }
@@ -333,15 +457,11 @@ Deno.serve(async (req: Request) => {
         if (referredUserId && UUID_REGEX.test(referredUserId)) {
           const { data: referredProfile } = await supabaseAdmin
             .from('profiles')
-            .select('full_name, telegram_username')
+            .select('full_name')
             .eq('id', referredUserId)
             .maybeSingle();
 
-          const candidateName =
-            referredProfile?.full_name?.trim() ||
-            (referredProfile?.telegram_username
-              ? `@${referredProfile.telegram_username.trim()}`
-              : '');
+          const candidateName = referredProfile?.full_name?.trim() || '';
           if (candidateName) {
             referredUserName = candidateName;
           }
@@ -350,8 +470,10 @@ Deno.serve(async (req: Request) => {
         const safeReferredName = escapeHtml(referredUserName);
 
         if (isInsertPending) {
+          userEventKey = 'user_referral_pending';
           messageHtml = `👥 নতুন রেফার! আপনার রেফারেল লিংক থেকে <b>${safeReferredName}</b> জয়েন করেছেন (অবস্থা: Pending)। তিনি জিমেইলের কাজ এপ্রুভ করালেই আপনার রেফারেল বোনাস ওয়ালেটে যোগ হবে!`;
         } else if (isStatusCompleted) {
+          userEventKey = 'user_referral_completed';
           const bonusNum =
             extractNumericAmount(record.reward_amount, record.reward, record.amount) ?? 5;
           messageHtml = `🎉 রেফার সফল! আপনার রেফারকৃত বন্ধু <b>${safeReferredName}</b> প্রথম কাজ সম্পন্ন করেছেন এবং আপনার ওয়ালেটে <b>৳${escapeHtml(formatTaka(bonusNum))}</b> রেফারেল বোনাস যোগ হয়েছে!`;
@@ -367,13 +489,16 @@ Deno.serve(async (req: Request) => {
 
       if (eventType === 'INSERT') {
         if (!newStatus || newStatus === 'pending') {
+          userEventKey = 'user_withdraw_pending';
           messageHtml = `💸 আপনার <b>৳${amountDisplay}</b> উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে এবং বর্তমানে পেন্ডিং (Pending) অবস্থায় আছে।`;
         }
       } else if (eventType === 'UPDATE' && newStatus !== oldStatus) {
         const paidStatuses = new Set(['approved', 'paid', 'completed']);
         if (paidStatuses.has(newStatus) && !paidStatuses.has(oldStatus)) {
+          userEventKey = 'user_withdraw_paid';
           messageHtml = `✅ অভিনন্দন! আপনার <b>৳${amountDisplay}</b> উইথড্র পেমেন্ট সফলভাবে সম্পন্ন (Paid) হয়েছে!`;
         } else if (newStatus === 'rejected') {
+          userEventKey = 'user_withdraw_rejected';
           messageHtml = `❌ দুঃখিত! আপনার <b>৳${amountDisplay}</b> উইথড্র রিকোয়েস্টটি বাতিল (Rejected) করা হয়েছে।`;
         }
       }
@@ -381,6 +506,17 @@ Deno.serve(async (req: Request) => {
 
     if (!messageHtml) {
       return json200({ ok: true, skipped: 'No notification required for this event' });
+    }
+
+    // Check admin ON/OFF toggle rules
+    const cfg = await loadTelegramSettings(supabaseAdmin);
+    if (!isEventEnabled(cfg, userEventKey)) {
+      return json200({ ok: true, disabled: true, skipped: `Disabled by admin settings: ${userEventKey}` });
+    }
+
+    if (!envBotToken) {
+      console.error('Missing TELEGRAM_BOT_TOKEN secret.');
+      return json200({ ok: false, skipped: 'Missing TELEGRAM_BOT_TOKEN secret' });
     }
 
     if (!targetProfileId || !UUID_REGEX.test(targetProfileId)) {
@@ -405,8 +541,13 @@ Deno.serve(async (req: Request) => {
       return json200({ ok: true, skipped: 'Target user has no telegram_id' });
     }
 
-    const result = await sendTelegramHtmlMessage(botToken, telegramId, messageHtml);
-    return json200({ ok: result.sent, notified: result.sent, telegram_status: result.status });
+    const result = await sendTelegramHtmlMessage(envBotToken, telegramId, messageHtml);
+    return json200({
+      ok: result.sent,
+      notified: result.sent,
+      event_key: userEventKey,
+      telegram_status: result.status,
+    });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : 'Notification processing failed.';
     console.error('telegram-notify error:', errMsg);

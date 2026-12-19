@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   X,
   AlertCircle,
+  Gift,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +28,8 @@ import {
   SpinTierKey,
   SPIN_TIER_ORDER,
   DEFAULT_LUCKY_SPIN_CONFIG,
+  DEFAULT_FREE_SPIN_SEGMENTS,
+  getBdDayRangeISO,
   loadLuckySpinConfig,
 } from '../lib/targetsAndSpinConfig';
 
@@ -36,7 +39,8 @@ interface SpinOutcome {
   win_amount: number;
   net_change: number;
   new_balance: number;
-  tier: SpinTierKey;
+  tier: SpinTierKey | 'free';
+  is_free?: boolean;
 }
 
 const TIER_VISUALS: Record<
@@ -114,6 +118,7 @@ export default function LuckySpin() {
   const [spinning, setSpinning] = useState(false);
   const [rotation, setRotation] = useState(0);
   const [spinHistory, setSpinHistory] = useState<any[]>([]);
+  const [freeUsedToday, setFreeUsedToday] = useState<number>(0);
   const [outcome, setOutcome] = useState<SpinOutcome | null>(null);
   const [error, setError] = useState('');
 
@@ -123,8 +128,17 @@ export default function LuckySpin() {
       const cfg = await loadLuckySpinConfig();
       setConfig(cfg);
 
+      // Ensure selected tier always points to an enabled tier when in paid mode
+      const nextEnabledTiers = SPIN_TIER_ORDER.filter(
+        (tKey) => cfg.tiers[tKey]?.enabled !== false
+      );
+      if (nextEnabledTiers.length > 0) {
+        setSelectedTier((prev) => (nextEnabledTiers.includes(prev) ? prev : nextEnabledTiers[0]));
+      }
+
       if (user?.id) {
-        const [logsRes, cardsRes] = await Promise.all([
+        const { startISO, endISO } = getBdDayRangeISO();
+        const [logsRes, cardsRes, freeCountRes] = await Promise.all([
           supabase
             .from('lucky_spin_logs')
             .select('*')
@@ -135,6 +149,13 @@ export default function LuckySpin() {
             .from('lucky_spin_tickets')
             .select('tier, quantity')
             .eq('user_id', user.id),
+          supabase
+            .from('lucky_spin_logs')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', user.id)
+            .eq('is_free', true)
+            .gte('created_at', startISO)
+            .lt('created_at', endISO),
         ]);
 
         if (!logsRes.error && logsRes.data) {
@@ -150,6 +171,13 @@ export default function LuckySpin() {
           }
           setSpinCards(nextCards);
         }
+
+        if (!freeCountRes.error && typeof freeCountRes.count === 'number') {
+          setFreeUsedToday(freeCountRes.count);
+        } else if (freeCountRes.error) {
+          // Graceful fallback before SUPABASE_FREE_SPIN_MODE.sql adds is_free column
+          setFreeUsedToday(0);
+        }
       }
     } catch (e) {
       console.error('Error loading lucky spin:', e);
@@ -162,13 +190,42 @@ export default function LuckySpin() {
     loadData(true);
   }, [user?.id]);
 
-  const activeTier = config.tiers[selectedTier] || config.tiers.medium;
-  const activeVisual = TIER_VISUALS[selectedTier];
-  const segments = activeTier.segments;
+  const isFreeMode = config.mode === 'free';
+  const enabledTiers = SPIN_TIER_ORDER.filter((tKey) => config.tiers[tKey]?.enabled !== false);
+  const effectiveSelectedTier: SpinTierKey = enabledTiers.includes(selectedTier)
+    ? selectedTier
+    : enabledTiers[0] || 'medium';
+  const activeTier = config.tiers[effectiveSelectedTier] || config.tiers.medium;
+  const activeVisual = isFreeMode
+    ? {
+        icon: Gift,
+        activeCard:
+          'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 dark:border-emerald-500/60 shadow-lg shadow-emerald-500/10',
+        badge:
+          'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
+        button:
+          'from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-emerald-500/20',
+        ring:
+          'border-emerald-500/45 dark:border-emerald-500/35 shadow-[0_0_45px_rgba(16,185,129,0.18)]',
+      }
+    : TIER_VISUALS[effectiveSelectedTier];
+
+  const freeSegments =
+    Array.isArray(config.free_segments) && config.free_segments.length >= 2
+      ? config.free_segments
+      : DEFAULT_FREE_SPIN_SEGMENTS;
+  const segments = isFreeMode ? freeSegments : activeTier.segments;
   const sliceAngle = 360 / Math.max(1, segments.length);
   const currentBalance = Number(profile?.balance ?? 0);
-  const activeCardCount = spinCards[selectedTier] || 0;
-  const isTierActive = config.enabled && activeTier.enabled;
+  const activeCardCount = spinCards[effectiveSelectedTier] || 0;
+  const freeDailyLimit = Math.max(1, Number(config.free_daily_limit) || 1);
+  const remainingFreeSpins = Math.max(0, freeDailyLimit - freeUsedToday);
+  const isSpinAvailable = isFreeMode
+    ? config.enabled
+    : config.enabled && enabledTiers.length > 0 && activeTier.enabled;
+  const isTierActive = isFreeMode
+    ? config.enabled && remainingFreeSpins > 0
+    : config.enabled && enabledTiers.length > 0 && activeTier.enabled;
 
   const parsedBuyQty = Math.max(0, Math.floor(Number(buyQtyInput) || 0));
   const validBuyQty = parsedBuyQty >= 1 && parsedBuyQty <= 100;
@@ -196,8 +253,12 @@ export default function LuckySpin() {
     if (!user?.id || buying || spinning) return;
     setModalError('');
 
-    if (!isTierActive) {
-      setModalError('এই স্পিন অপশনটি বর্তমানে বন্ধ রয়েছে।');
+    if (!isSpinAvailable || isFreeMode) {
+      setModalError(
+        isFreeMode
+          ? 'বর্তমানে ফ্রি স্পিন মোড চালু আছে। কার্ড কেনার প্রয়োজন নেই!'
+          : 'এই স্পিন অপশনটি বর্তমানে বন্ধ রয়েছে।'
+      );
       return;
     }
 
@@ -215,7 +276,7 @@ export default function LuckySpin() {
     try {
       const { data, error: rpcErr } = await supabase.rpc('buy_lucky_spin_tickets', {
         p_user_id: user.id,
-        p_tier: selectedTier,
+        p_tier: effectiveSelectedTier,
         p_quantity: parsedBuyQty,
       });
 
@@ -237,7 +298,9 @@ export default function LuckySpin() {
 
       setSpinCards((prev) => ({
         ...prev,
-        [selectedTier]: Number(result.ticket_balance ?? prev[selectedTier] + parsedBuyQty),
+        [effectiveSelectedTier]: Number(
+          result.ticket_balance ?? prev[effectiveSelectedTier] + parsedBuyQty
+        ),
       }));
       setShowBuyModal(false);
       setError('');
@@ -258,13 +321,18 @@ export default function LuckySpin() {
     setOutcome(null);
     setBuySuccessMsg('');
 
-    if (!isTierActive) {
-      setError('এই স্পিন অপশনটি বর্তমানে বন্ধ রয়েছে।');
+    if (!isSpinAvailable) {
+      setError('লাকি স্পিন বর্তমানে বন্ধ রয়েছে।');
       return;
     }
 
-    // Never allow direct money spin: if no spin card is available, open the Buy Spin Card popup
-    if (activeCardCount < 1) {
+    if (isFreeMode) {
+      if (remainingFreeSpins < 1) {
+        setError('আজকের ফ্রি স্পিন শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন!');
+        return;
+      }
+    } else if (activeCardCount < 1) {
+      // Paid mode: never allow direct money spin without card
       openBuyCardModal(true);
       return;
     }
@@ -273,8 +341,8 @@ export default function LuckySpin() {
     try {
       const { data, error: rpcErr } = await supabase.rpc('play_lucky_spin', {
         p_user_id: user.id,
-        p_tier: selectedTier,
-        p_use_ticket: true,
+        p_tier: isFreeMode ? 'free' : effectiveSelectedTier,
+        p_use_ticket: !isFreeMode,
       });
 
       if (rpcErr) {
@@ -293,13 +361,22 @@ export default function LuckySpin() {
         throw new Error(result?.error || 'স্পিন সম্পন্ন করা যায়নি।');
       }
 
-      setSpinCards((prev) => ({
-        ...prev,
-        [selectedTier]: Math.max(0, Number(result.remaining_tickets ?? prev[selectedTier] - 1)),
-      }));
+      const playedFree = Boolean(result.is_free || result.mode === 'free' || isFreeMode);
 
-      // Notify Telegram Bot with complete spin & profit/loss breakdown
-      const spinCostVal = Number(result.spin_cost ?? activeTier.spin_price);
+      if (playedFree) {
+        setFreeUsedToday(Number(result.used_today ?? freeUsedToday + 1));
+      } else {
+        setSpinCards((prev) => ({
+          ...prev,
+          [effectiveSelectedTier]: Math.max(
+            0,
+            Number(result.remaining_tickets ?? prev[effectiveSelectedTier] - 1)
+          ),
+        }));
+      }
+
+      // Notify Telegram Bot
+      const spinCostVal = playedFree ? 0 : Number(result.spin_cost ?? activeTier.spin_price);
       const winAmtVal = Number(result.win_amount ?? 0);
       const userNetVal = Number((winAmtVal - spinCostVal).toFixed(2));
       const adminNetVal = Number((spinCostVal - winAmtVal).toFixed(2));
@@ -323,17 +400,26 @@ export default function LuckySpin() {
       const playerEmail = profile?.email || user.email || '';
 
       void sendTelegramMessage(
-        `🎡 <b>Lucky Spin Played</b>\n\n` +
-          `👤 <b>User:</b> ${escapeTelegramHtml(playerName)}\n` +
-          `📧 <b>Email:</b> ${escapeTelegramHtml(playerEmail)}\n` +
-          `🏷️ <b>Option:</b> ${escapeTelegramHtml(activeTier.name)} (${escapeTelegramHtml(activeTier.subtitle)})\n` +
-          `💳 <b>Spin Cost:</b> ৳${spinCostVal}\n` +
-          `🎁 <b>Spin Win:</b> ৳${winAmtVal} (${escapeTelegramHtml(result.segment_label || '')})\n` +
-          `📊 <b>User Result:</b> ${escapeTelegramHtml(userStatusText)}\n` +
-          `🏦 <b>Admin Result:</b> ${escapeTelegramHtml(adminStatusText)}\n` +
-          `🎫 <b>Cards Left:</b> ${Number(result.remaining_tickets ?? 0)} টি\n` +
-          `💰 <b>New Balance:</b> ৳${Number(result.new_balance ?? 0).toFixed(2)}\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+        playedFree
+          ? `🎁 <b>Lucky Spin Played (FREE)</b>\n\n` +
+              `👤 <b>User:</b> ${escapeTelegramHtml(playerName)}\n` +
+              `📧 <b>Email:</b> ${escapeTelegramHtml(playerEmail)}\n` +
+              `🎁 <b>Spin Win:</b> ৳${winAmtVal} (${escapeTelegramHtml(result.segment_label || '')})\n` +
+              `🔁 <b>Free Spins Today:</b> ${Number(result.used_today ?? freeUsedToday + 1)} / ${Number(result.free_daily_limit ?? freeDailyLimit)}\n` +
+              `💰 <b>New Balance:</b> ৳${Number(result.new_balance ?? 0).toFixed(2)}\n` +
+              `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          : `🎡 <b>Lucky Spin Played</b>\n\n` +
+              `👤 <b>User:</b> ${escapeTelegramHtml(playerName)}\n` +
+              `📧 <b>Email:</b> ${escapeTelegramHtml(playerEmail)}\n` +
+              `🏷️ <b>Option:</b> ${escapeTelegramHtml(activeTier.name)} (${escapeTelegramHtml(activeTier.subtitle)})\n` +
+              `💳 <b>Spin Cost:</b> ৳${spinCostVal}\n` +
+              `🎁 <b>Spin Win:</b> ৳${winAmtVal} (${escapeTelegramHtml(result.segment_label || '')})\n` +
+              `📊 <b>User Result:</b> ${escapeTelegramHtml(userStatusText)}\n` +
+              `🏦 <b>Admin Result:</b> ${escapeTelegramHtml(adminStatusText)}\n` +
+              `🎫 <b>Cards Left:</b> ${Number(result.remaining_tickets ?? 0)} টি\n` +
+              `💰 <b>New Balance:</b> ৳${Number(result.new_balance ?? 0).toFixed(2)}\n` +
+              `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        playedFree ? 'spin_free' : 'spin_paid'
       );
 
       const chosenIdx = Math.max(0, Math.min(segments.length - 1, Number(result.segment_index ?? 0)));
@@ -349,11 +435,12 @@ export default function LuckySpin() {
       setTimeout(async () => {
         setOutcome({
           segment_label: result.segment_label,
-          spin_cost: Number(result.spin_cost),
-          win_amount: Number(result.win_amount),
-          net_change: Number(result.net_change),
+          spin_cost: spinCostVal,
+          win_amount: winAmtVal,
+          net_change: Number(result.net_change ?? userNetVal),
           new_balance: Number(result.new_balance),
-          tier: selectedTier,
+          tier: playedFree ? 'free' : effectiveSelectedTier,
+          is_free: playedFree,
         });
         setSpinning(false);
         await Promise.all([refreshProfile(), loadData(false)]);
@@ -365,118 +452,149 @@ export default function LuckySpin() {
   };
 
   return (
-    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-24 relative text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen w-full overflow-x-clip bg-transparent dark:bg-slate-950 font-sans pb-24 relative text-slate-900 dark:text-slate-100">
       <div className="absolute top-0 left-0 w-full h-80 bg-gradient-to-b from-amber-500/10 dark:from-amber-950/35 via-slate-50 dark:via-slate-950 to-transparent -z-10"></div>
 
       <header className="sticky top-0 z-20 backdrop-blur-md bg-white/85 dark:bg-slate-950/85 border-b border-slate-200 dark:border-slate-900">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               to="/"
-              className="p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition"
+              className="p-2.5 sm:p-3 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm transition shrink-0"
             >
               <ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-300" />
             </Link>
-            <div>
-              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Disc className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                Lucky Spin (লাকি স্পিন)
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2 truncate">
+                <Disc className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0" />
+                <span className="truncate">Lucky Spin (লাকি স্পিন)</span>
               </h1>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-2xl text-right shadow-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 sm:px-3.5 py-2 rounded-2xl text-right shadow-sm shrink-0">
             <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase">ব্যালেন্স</p>
-            <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">৳{currentBalance.toFixed(2)}</p>
+            <p className="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">৳{currentBalance.toFixed(2)}</p>
           </div>
         </div>
       </header>
 
-      <main className="px-4 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto space-y-6">
+      <main className="px-3 sm:px-6 lg:px-8 py-6 max-w-6xl mx-auto space-y-6">
         {loading ? (
           <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 flex flex-col items-center justify-center gap-3 shadow-sm">
             <Loader2 className="w-8 h-8 animate-spin text-amber-500 dark:text-amber-400" />
             <p className="text-xs font-bold text-slate-500 dark:text-slate-400">লোড হচ্ছে...</p>
           </div>
+        ) : !config.enabled || (!isFreeMode && enabledTiers.length === 0) ? (
+          <div className="max-w-lg mx-auto bg-white dark:bg-slate-900/70 border border-rose-200 dark:border-rose-500/30 rounded-3xl p-10 text-center space-y-3 shadow-sm">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
+              <Lock className="w-7 h-7 text-rose-600 dark:text-rose-400" />
+            </div>
+            <h2 className="text-lg font-black text-slate-900 dark:text-white">
+              লাকি স্পিন বর্তমানে বন্ধ রয়েছে
+            </h2>
+            <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 leading-relaxed">
+              {config.notice?.trim() || 'পরবর্তী আপডেটে আবার চালু হলে এখান থেকে খেলতে পারবেন।'}
+            </p>
+          </div>
         ) : (
           <>
-            {/* Top 3 Options: Starter, Classic, Premium */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-              {SPIN_TIER_ORDER.map((tierKey) => {
-                const tierCfg = config.tiers[tierKey];
-                const vis = TIER_VISUALS[tierKey];
-                const TierIcon = vis.icon;
-                const isSelected = selectedTier === tierKey;
-                const tierCards = spinCards[tierKey] || 0;
+            {config.notice?.trim() && (
+              <div className="w-full p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-xs font-bold text-amber-800 dark:text-amber-300 text-center break-words">
+                {config.notice}
+              </div>
+            )}
 
-                return (
-                  <button
-                    key={tierKey}
-                    type="button"
-                    disabled={spinning}
-                    onClick={() => handleSelectTier(tierKey)}
-                    className={`relative rounded-2xl p-3 sm:p-4 border text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
-                      isSelected
-                        ? vis.activeCard
-                        : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border ${vis.badge}`}
-                      >
-                        <TierIcon className="w-3 h-3" />
-                        {tierCfg.name}
-                      </span>
-                      {tierCards > 0 && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-slate-950/90 border border-emerald-200 dark:border-slate-700 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                          <CreditCard className="w-2.5 h-2.5" />
-                          {tierCards}
+            {/* Top Enabled Options (Paid Mode Only — disabled tiers are completely hidden) */}
+            {!isFreeMode && (
+              <div
+                className={`grid gap-2.5 sm:gap-4 ${
+                  enabledTiers.length === 1
+                    ? 'grid-cols-1 max-w-sm mx-auto'
+                    : enabledTiers.length === 2
+                      ? 'grid-cols-2'
+                      : 'grid-cols-3'
+                }`}
+              >
+                {enabledTiers.map((tierKey) => {
+                  const tierCfg = config.tiers[tierKey];
+                  const vis = TIER_VISUALS[tierKey];
+                  const TierIcon = vis.icon;
+                  const isSelected = effectiveSelectedTier === tierKey;
+                  const tierCards = spinCards[tierKey] || 0;
+
+                  return (
+                    <button
+                      key={tierKey}
+                      type="button"
+                      disabled={spinning}
+                      onClick={() => handleSelectTier(tierKey)}
+                      className={`relative min-w-0 rounded-2xl p-3 sm:p-4 border text-left transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                        isSelected
+                          ? vis.activeCard
+                          : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 shadow-sm'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 mb-1.5 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border ${vis.badge}`}
+                        >
+                          <TierIcon className="w-3 h-3 shrink-0" />
+                          {tierCfg.name}
                         </span>
-                      )}
-                    </div>
-                    <p className="text-xs sm:text-base font-black text-slate-900 dark:text-white truncate">
-                      {tierCfg.subtitle}
-                    </p>
-                    <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5">
-                      কার্ড মূল্য: ৳{tierCfg.spin_price}
-                    </p>
-                    {!tierCfg.enabled && (
-                      <span className="inline-block mt-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                        বন্ধ
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                        {tierCards > 0 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-slate-950/90 border border-emerald-200 dark:border-slate-700 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                            <CreditCard className="w-2.5 h-2.5" />
+                            {tierCards}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs sm:text-base font-black text-slate-900 dark:text-white truncate">
+                        {tierCfg.subtitle}
+                      </p>
+                      <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5">
+                        কার্ড মূল্য: ৳{tierCfg.spin_price}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left Column: Spin Wheel */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="lg:col-span-7 bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-[2rem] p-6 sm:p-8 shadow-xl dark:shadow-2xl flex flex-col items-center text-center space-y-5"
+                className="lg:col-span-7 bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-[2rem] p-5 sm:p-8 shadow-xl dark:shadow-2xl flex flex-col items-center text-center space-y-5 min-w-0"
               >
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <div className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-black ${activeVisual.badge}`}>
-                    <Coins className="w-3.5 h-3.5" />
-                    {activeTier.name} ({activeTier.subtitle}) • ৳{activeTier.spin_price}
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-black text-emerald-700 dark:text-emerald-300">
-                    <CreditCard className="w-3.5 h-3.5" />
-                    স্পিন কার্ড: {activeCardCount} টি
-                  </div>
+                  {isFreeMode ? (
+                    <>
+                      <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-black bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30">
+                        <Gift className="w-3.5 h-3.5" />
+                        ফ্রি স্পিন মোড (বিনামূল্যে)
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                        আজকের বাকি: {remainingFreeSpins} / {freeDailyLimit} টি
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-black ${activeVisual.badge}`}>
+                        <Coins className="w-3.5 h-3.5" />
+                        {activeTier.name} ({activeTier.subtitle}) • ৳{activeTier.spin_price}
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                        <CreditCard className="w-3.5 h-3.5" />
+                        স্পিন কার্ড: {activeCardCount} টি
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                {!isTierActive && (
-                  <div className="w-full p-4 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-2">
-                    <Lock className="w-4 h-4" /> এই স্পিন অপশনটি বর্তমানে বন্ধ রয়েছে।
-                  </div>
-                )}
-
                 {/* Wheel Container */}
-                <div className="relative w-72 h-72 sm:w-80 sm:h-80 flex items-center justify-center my-2">
+                <div className="relative w-64 h-64 sm:w-80 sm:h-80 flex items-center justify-center my-2">
                   {/* Top Pointer */}
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 drop-shadow-xl">
                     <div className="w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[26px] border-t-amber-500 dark:border-t-amber-400" />
@@ -535,7 +653,7 @@ export default function LuckySpin() {
                         textAnchor="middle"
                         dominantBaseline="middle"
                       >
-                        SPIN
+                        {isFreeMode ? 'FREE' : 'SPIN'}
                       </text>
                     </svg>
                   </div>
@@ -577,13 +695,25 @@ export default function LuckySpin() {
                     type="button"
                     onClick={handleSpinButtonClick}
                     disabled={spinning || buying || !isTierActive}
-                    className={`w-full py-4 px-6 rounded-2xl bg-gradient-to-r ${activeVisual.button} disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-base shadow-xl flex items-center justify-center gap-2 transition active:scale-[0.98]`}
+                    className={`w-full py-4 px-6 rounded-2xl bg-gradient-to-r ${activeVisual.button} disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-base shadow-xl flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer`}
                   >
                     {spinning ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
                         স্পিন ঘুরছে...
                       </>
+                    ) : isFreeMode ? (
+                      remainingFreeSpins > 0 ? (
+                        <>
+                          <Gift className="w-5 h-5" />
+                          ফ্রি স্পিন করুন (বাকি {remainingFreeSpins}টি)
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-5 h-5" />
+                          আজকের ফ্রি স্পিন শেষ
+                        </>
+                      )
                     ) : (
                       <>
                         <Disc className="w-5 h-5" />
@@ -592,62 +722,106 @@ export default function LuckySpin() {
                     )}
                   </button>
 
-                  {activeCardCount > 0 && (
+                  {!isFreeMode && activeCardCount > 0 && (
                     <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                       এই অপশনে আপনার {activeCardCount}টি স্পিন কার্ড আছে।
+                    </p>
+                  )}
+                  {isFreeMode && remainingFreeSpins === 0 && (
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      আগামীকাল রাত ১২টার পর (BD Time) আবার ফ্রি স্পিন পাবেন।
                     </p>
                   )}
                 </div>
               </motion.div>
 
-              {/* Right Column: Spin Card Balance & Recent History */}
-              <div className="lg:col-span-5 space-y-6">
-                {/* Spin Card Inventory Summary */}
-                <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-sm">
-                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-                    <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      আপনার স্পিন কার্ড
+              {/* Right Column: Free Spin Status OR Spin Card Balance + Recent History */}
+              <div className="lg:col-span-5 space-y-6 min-w-0">
+                {isFreeMode ? (
+                  <div className="bg-white dark:bg-slate-900/70 border border-emerald-200 dark:border-emerald-500/30 rounded-3xl p-6 space-y-4 shadow-sm">
+                    <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                      <Gift className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      আজকের ফ্রি স্পিন স্ট্যাটাস
                     </h3>
-                    <button
-                      type="button"
-                      disabled={spinning || !isTierActive}
-                      onClick={() => openBuyCardModal(false)}
-                      className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/30 text-xs font-black flex items-center gap-1 transition disabled:opacity-50"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> কার্ড কিনুন
-                    </button>
+                    <div className="grid grid-cols-3 gap-2.5 text-center">
+                      <div className="rounded-2xl p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-bold text-slate-500">দৈনিক লিমিট</p>
+                        <p className="text-lg font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                          {freeDailyLimit} টি
+                        </p>
+                      </div>
+                      <div className="rounded-2xl p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
+                        <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">ব্যবহৃত</p>
+                        <p className="text-lg font-black text-amber-700 dark:text-amber-300 mt-0.5 tabular-nums">
+                          {freeUsedToday} টি
+                        </p>
+                      </div>
+                      <div className="rounded-2xl p-3 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25">
+                        <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">বাকি আছে</p>
+                        <p className="text-lg font-black text-emerald-700 dark:text-emerald-300 mt-0.5 tabular-nums">
+                          {remainingFreeSpins} টি
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400 text-center">
+                      কোনো টাকা ছাড়াই প্রতিদিন {freeDailyLimit}টি ফ্রি স্পিন করতে পারবেন। রাত ১২টায় রিসেট হবে।
+                    </p>
                   </div>
+                ) : (
+                  <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                      <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                        <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        আপনার স্পিন কার্ড
+                      </h3>
+                      <button
+                        type="button"
+                        disabled={spinning || !isSpinAvailable}
+                        onClick={() => openBuyCardModal(false)}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white border border-indigo-200 dark:border-indigo-500/30 text-xs font-black flex items-center gap-1 transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> কার্ড কিনুন
+                      </button>
+                    </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {SPIN_TIER_ORDER.map((tKey) => {
-                      const tCfg = config.tiers[tKey];
-                      return (
-                        <button
-                          key={tKey}
-                          type="button"
-                          disabled={spinning}
-                          onClick={() => handleSelectTier(tKey)}
-                          className={`rounded-2xl p-3 border text-center transition ${
-                            selectedTier === tKey
-                              ? 'bg-amber-50 dark:bg-slate-950 border-amber-500/60 dark:border-amber-500/50'
-                              : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                          }`}
-                        >
-                          <p className="text-[11px] font-black text-slate-700 dark:text-slate-300">
-                            {tCfg.name}
-                          </p>
-                          <p className="text-[10px] font-bold text-slate-500">
-                            {tCfg.subtitle}
-                          </p>
-                          <p className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                            {spinCards[tKey] || 0} টি
-                          </p>
-                        </button>
-                      );
-                    })}
+                    <div
+                      className={`grid gap-2.5 ${
+                        enabledTiers.length === 1
+                          ? 'grid-cols-1'
+                          : enabledTiers.length === 2
+                            ? 'grid-cols-2'
+                            : 'grid-cols-3'
+                      }`}
+                    >
+                      {enabledTiers.map((tKey) => {
+                        const tCfg = config.tiers[tKey];
+                        return (
+                          <button
+                            key={tKey}
+                            type="button"
+                            disabled={spinning}
+                            onClick={() => handleSelectTier(tKey)}
+                            className={`rounded-2xl p-3 border text-center transition cursor-pointer ${
+                              effectiveSelectedTier === tKey
+                                ? 'bg-amber-50 dark:bg-slate-950 border-amber-500/60 dark:border-amber-500/50'
+                                : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            <p className="text-[11px] font-black text-slate-700 dark:text-slate-300">
+                              {tCfg.name}
+                            </p>
+                            <p className="text-[10px] font-bold text-slate-500">
+                              {tCfg.subtitle}
+                            </p>
+                            <p className="text-base font-black text-emerald-600 dark:text-emerald-400 mt-1">
+                              {spinCards[tKey] || 0} টি
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Recent Spins */}
                 <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-sm">
@@ -662,6 +836,7 @@ export default function LuckySpin() {
                   ) : (
                     <div className="space-y-2.5 max-h-[22rem] overflow-y-auto pr-1">
                       {spinHistory.map((log) => {
+                        const isFreeLog = Boolean(log.is_free || log.tier === 'free');
                         const logTierKey: SpinTierKey =
                           log.tier === 'low' || log.tier === 'high' ? log.tier : 'medium';
                         const logTierCfg = config.tiers[logTierKey];
@@ -676,10 +851,18 @@ export default function LuckySpin() {
                                 প্রাপ্তি: ৳{log.win_amount}
                               </p>
                               <p className="text-[10px] text-slate-500 font-bold mt-0.5">
-                                {logTierCfg.name} ({logTierCfg.subtitle}) • ৳{log.spin_cost}
+                                {isFreeLog
+                                  ? 'ফ্রি স্পিন (FREE)'
+                                  : `${logTierCfg.name} (${logTierCfg.subtitle}) • ৳${log.spin_cost}`}
                               </p>
                             </div>
-                            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-slate-900 border border-amber-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 shrink-0">
+                            <span
+                              className={`text-xs font-black px-2.5 py-1 rounded-lg border shrink-0 ${
+                                isFreeLog
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-amber-50 dark:bg-slate-900 border-amber-200 dark:border-slate-800 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
                               {log.segment_label}
                             </span>
                           </div>

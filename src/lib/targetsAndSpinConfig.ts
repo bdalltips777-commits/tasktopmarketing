@@ -37,8 +37,13 @@ export interface LuckySpinTierConfig {
   segments: LuckySpinSegment[];
 }
 
+export type LuckySpinMode = 'paid' | 'free';
+
 export interface LuckySpinConfig {
   enabled: boolean;
+  mode: LuckySpinMode;
+  free_daily_limit: number;
+  free_segments: LuckySpinSegment[];
   spin_price: number;
   notice?: string;
   segments: LuckySpinSegment[];
@@ -187,8 +192,22 @@ export const DEFAULT_LUCKY_SPIN_TIERS: Record<SpinTierKey, LuckySpinTierConfig> 
   },
 };
 
+export const DEFAULT_FREE_SPIN_SEGMENTS: LuckySpinSegment[] = [
+  { id: 'free_loss_0a', label: '৳0', reward: 0, weight: 30, color: '#64748b' },
+  { id: 'free_1', label: '৳1', reward: 1, weight: 25, color: '#059669' },
+  { id: 'free_2', label: '৳2', reward: 2, weight: 15, color: '#0284c7' },
+  { id: 'free_05', label: '৳0.5', reward: 0.5, weight: 20, color: '#d97706' },
+  { id: 'free_3', label: '৳3', reward: 3, weight: 8, color: '#7c3aed' },
+  { id: 'free_loss_0b', label: '৳0', reward: 0, weight: 22, color: '#e11d48' },
+  { id: 'free_5', label: '৳5', reward: 5, weight: 3, color: '#ea580c' },
+  { id: 'free_1b', label: '৳1', reward: 1, weight: 18, color: '#0d9488' },
+];
+
 export const DEFAULT_LUCKY_SPIN_CONFIG: LuckySpinConfig = {
   enabled: true,
+  mode: 'paid',
+  free_daily_limit: 1,
+  free_segments: DEFAULT_FREE_SPIN_SEGMENTS,
   spin_price: 10,
   notice: '',
   segments: DEFAULT_LUCKY_SPIN_SEGMENTS,
@@ -313,8 +332,15 @@ export function normalizeLuckySpinConfig(raw: any): LuckySpinConfig {
     high: normalizeTier('high', rawTiers?.high, DEFAULT_LUCKY_SPIN_TIERS.high),
   };
 
+  const mode: LuckySpinMode = raw.mode === 'free' ? 'free' : 'paid';
+  const freeDailyLimit = Math.max(1, Math.min(100, Math.floor(Number(raw.free_daily_limit) || 1)));
+  const freeSegments = normalizeSegments(raw.free_segments, DEFAULT_FREE_SPIN_SEGMENTS);
+
   return {
     enabled: raw.enabled !== false,
+    mode,
+    free_daily_limit: freeDailyLimit,
+    free_segments: freeSegments,
     spin_price: tiers.medium.spin_price,
     notice: typeof raw.notice === 'string' ? raw.notice : DEFAULT_LUCKY_SPIN_CONFIG.notice,
     segments: tiers.medium.segments,

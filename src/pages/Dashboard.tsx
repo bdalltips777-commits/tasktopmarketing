@@ -336,7 +336,7 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="min-h-screen bg-transparent dark:bg-slate-950 font-sans pb-24 relative overflow-x-hidden text-slate-900 dark:text-slate-100 transition-colors duration-200">
+    <div className="min-h-screen w-full bg-transparent dark:bg-slate-950 font-sans pb-24 relative overflow-x-clip text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* Subtle dark-mode top ambient glow */}
       <div className="hidden dark:block absolute top-0 left-0 w-full h-[32rem] bg-gradient-to-b from-indigo-950 via-slate-950 to-transparent -z-10"></div>
       
@@ -438,11 +438,11 @@ export default function Dashboard() {
             transition={{ delay: 0.15 }}
             className="w-full bg-gradient-to-r from-amber-100/95 via-rose-50/90 to-sky-100/95 dark:bg-none dark:bg-slate-900/85 border-2 border-amber-300/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm dark:shadow-md flex items-center"
           >
-            <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 dark:from-indigo-600 dark:to-violet-600 text-white px-4 py-2.5 z-10 font-black text-xs whitespace-nowrap shadow-md">
+            <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 dark:from-indigo-600 dark:to-violet-600 text-white px-4 py-2.5 z-10 font-black text-xs whitespace-nowrap shrink-0 shadow-md">
               নোটিশ
             </div>
-            <div className="overflow-hidden whitespace-nowrap flex-1 py-2.5">
-              <div className="inline-block animate-[marquee_15s_linear_infinite] pl-full text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+            <div className="overflow-hidden whitespace-nowrap min-w-0 flex-1 py-2.5">
+              <div className="animate-marquee text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
                 {settings.scrolling_notice}
               </div>
             </div>
@@ -507,7 +507,7 @@ export default function Dashboard() {
                 type="text" 
                 readOnly 
                 value={referralLink} 
-                className="flex-1 bg-white/90 dark:bg-slate-950 border border-emerald-300 dark:border-slate-800 rounded-xl px-4 py-3 text-xs font-mono text-emerald-900 dark:text-indigo-300 outline-none shadow-inner"
+                className="flex-1 min-w-0 bg-white/90 dark:bg-slate-950 border border-emerald-300 dark:border-slate-800 rounded-xl px-4 py-3 text-xs font-mono text-emerald-900 dark:text-indigo-300 outline-none shadow-inner"
               />
               <button 
                 onClick={handleCopy}

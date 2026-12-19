@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
@@ -12,6 +12,7 @@ import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
 import DepositAdminPanel from '../components/DepositAdminPanel';
 import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
 import ReferralsAdminPanel, { normalizeReferralCategory } from '../components/ReferralsAdminPanel';
+import TelegramAdminPanel from '../components/TelegramAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -82,7 +83,7 @@ function resolveWithdrawMethodConfig(
 
 export default function Admin() {
   const { user, profile, isAdmin, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules' | 'telegram'>('settings');
   
   const [settings, setSettings] = useState<any>({
     gmail_price: 10.00,
@@ -106,6 +107,8 @@ export default function Admin() {
   
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
+  const [loadingWithdrawals, setLoadingWithdrawals] = useState(false);
+  const [withdrawalsError, setWithdrawalsError] = useState<string | null>(null);
   const [usersData, setUsersData] = useState<any[]>([]);
   const [microJobs, setMicroJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -254,6 +257,11 @@ export default function Admin() {
     if (!isAdmin) return;
     fetchAdminData();
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'withdrawals') return;
+    fetchWithdrawalsData();
+  }, [isAdmin, activeTab]);
 
   const fetchAdminData = async () => {
     setLoading(true);
@@ -615,11 +623,14 @@ export default function Admin() {
   };
 
   const fetchWithdrawalsData = async (providedUsers?: any[]) => {
+    setLoadingWithdrawals(true);
+    setWithdrawalsError(null);
     try {
       let allWiths: any[] = [];
       let wFrom = 0;
       const wBatchSize = 1000;
       let hasMoreW = true;
+      let lastFetchError: string | null = null;
 
       // Query withdrawals directly without strict FK join so schema/FK quirks never block results
       while (hasMoreW) {
@@ -631,6 +642,21 @@ export default function Admin() {
 
         if (wErr) {
           console.error('Error fetching withdrawals batch:', wErr);
+          if (wFrom === 0) {
+            const { data: simpleData, error: simpleErr } = await supabase
+              .from('withdrawals')
+              .select('*');
+            if (!simpleErr && Array.isArray(simpleData)) {
+              allWiths = [...simpleData].sort(
+                (a: any, b: any) =>
+                  new Date(b?.created_at || 0).getTime() - new Date(a?.created_at || 0).getTime()
+              );
+            } else {
+              lastFetchError = simpleErr?.message || wErr.message;
+            }
+          } else {
+            lastFetchError = wErr.message;
+          }
           break;
         }
 
@@ -646,10 +672,14 @@ export default function Admin() {
         }
       }
 
+      if (lastFetchError) {
+        setWithdrawalsError(lastFetchError);
+      }
+
       const userSource = providedUsers && providedUsers.length > 0 ? providedUsers : usersData;
       const profById = new Map<string, any>((userSource || []).map((p: any) => [p.id, p]));
 
-      // Safety net: fetch any withdrawal user_id missing from profById
+      // Safety net: fetch any withdrawal user_id missing from profById in safe chunks of 100
       const missingUserIds = Array.from(
         new Set(
           allWiths
@@ -658,11 +688,12 @@ export default function Admin() {
         )
       );
 
-      if (missingUserIds.length > 0) {
+      for (let i = 0; i < missingUserIds.length; i += 100) {
+        const chunkIds = missingUserIds.slice(i, i + 100);
         const { data: extraProfs } = await supabase
           .from('profiles')
           .select('id, full_name, email, phone_number, telegram_username, auth_provider')
-          .in('id', missingUserIds);
+          .in('id', chunkIds);
 
         (extraProfs || []).forEach((p: any) => {
           profById.set(p.id, p);
@@ -708,8 +739,11 @@ export default function Admin() {
       });
 
       setWithdrawals(mappedWiths);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in fetchWithdrawalsData:', err);
+      setWithdrawalsError(err?.message || 'উইথড্র তালিকা লোড করতে সমস্যা হয়েছে।');
+    } finally {
+      setLoadingWithdrawals(false);
     }
   };
 
@@ -959,7 +993,8 @@ export default function Admin() {
           `📱 <b>Method:</b> ${escapeTelegramHtml(dep.payment_method)}\n` +
           `💰 <b>Amount:</b> ৳${Number(dep.amount).toFixed(2)}\n` +
           `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(dep.transaction_id)}</code>\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        'deposit_approved'
       );
     } catch (e: any) {
       console.error(e);
@@ -994,7 +1029,8 @@ export default function Admin() {
           `📱 <b>Method:</b> ${escapeTelegramHtml(dep.payment_method)}\n` +
           `💰 <b>Amount:</b> ৳${Number(dep.amount).toFixed(2)}\n` +
           `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(dep.transaction_id)}</code>\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        'deposit_rejected'
       );
     } catch (e: any) {
       console.error(e);
@@ -1065,7 +1101,8 @@ export default function Admin() {
           `📱 <b>Method:</b> ${escapeTelegramHtml(req.payment_method)}\n` +
           `💰 <b>Fee Paid:</b> ৳${Number(req.amount).toFixed(2)}\n` +
           `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(req.transaction_id)}</code>\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        'verification_fee_approved'
       );
     } catch (e: any) {
       console.error(e);
@@ -1113,7 +1150,8 @@ export default function Admin() {
           `📱 <b>Method:</b> ${escapeTelegramHtml(req.payment_method)}\n` +
           `💰 <b>Amount:</b> ৳${Number(req.amount).toFixed(2)}\n` +
           `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(req.transaction_id)}</code>\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        'verification_fee_rejected'
       );
     } catch (e: any) {
       console.error(e);
@@ -1531,7 +1569,8 @@ export default function Admin() {
                   `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(targetUser?.last_ip || 'Unknown')}</code>\n` +
                   `📊 <b>Success Rate:</b> ${successRate.toFixed(1)}% (${approvedCount} Approved / ${rejectedCount} Rejected)\n` +
                   `⚠️ <b>Reason:</b> Auto-suspended (Success rate dropped below ${latestAutoBan.min_success_rate}%)\n` +
-                  `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+                  `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+                  'account_suspended'
                 );
 
                 showToast(
@@ -1775,7 +1814,8 @@ export default function Admin() {
             `🌐 <b>Last IP:</b> <code>${escapeTelegramHtml(usr.last_ip || 'Unknown')}</code>\n` +
             `💰 <b>Balance:</b> ৳${escapeTelegramHtml(usr.wallet_balance ?? 0)}\n` +
             `🛡️ <b>Action By:</b> ${escapeTelegramHtml(profile?.email || user?.email || 'Admin')}\n` +
-            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+            'account_suspended'
           );
         } else if (isUnblocking) {
           sendTelegramMessage(
@@ -1787,7 +1827,8 @@ export default function Admin() {
             `💸 <b>Recovery Fee:</b> ৳20 deducted\n` +
             `💰 <b>New Balance:</b> ৳${escapeTelegramHtml(updatePayload.wallet_balance)}\n` +
             `🛡️ <b>Action By:</b> ${escapeTelegramHtml(profile?.email || user?.email || 'Admin')}\n` +
-            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+            `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+            'account_recovered'
           );
         }
 
@@ -2237,6 +2278,9 @@ export default function Admin() {
           </button>
           <button onClick={() => setActiveTab('page_rules')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'page_rules' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <FileText className="w-4 h-4" /> Page Rules
+          </button>
+          <button onClick={() => setActiveTab('telegram')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'telegram' ? 'border-sky-500 text-sky-400 bg-sky-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <Send className="w-4 h-4" /> Telegram Bot
           </button>
         </div>
       </div>
@@ -2837,10 +2881,11 @@ export default function Admin() {
               <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
                 <button
                   type="button"
+                  disabled={loadingWithdrawals}
                   onClick={() => fetchWithdrawalsData()}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700 transition active:scale-95"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700 transition active:scale-95 disabled:opacity-60"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+                  <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${loadingWithdrawals ? 'animate-spin' : ''}`} />
                   Refresh
                 </button>
                 <button
@@ -3013,6 +3058,19 @@ export default function Admin() {
                 Rejected ({rejectedWithdrawalsCount})
               </button>
             </div>
+
+            {withdrawalsError && (
+              <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs font-bold text-rose-300">
+                <span>উইথড্র ডাটা লোড এরর: {withdrawalsError}</span>
+                <button
+                  type="button"
+                  onClick={() => fetchWithdrawalsData()}
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-white shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {(() => {
               const filteredWithdrawals = withdrawals.filter(
@@ -4456,6 +4514,9 @@ export default function Admin() {
             onRefresh={() => fetchReferralsData()}
           />
         )}
+
+        {/* Tab: Telegram Bot & Notification Manager */}
+        {activeTab === 'telegram' && <TelegramAdminPanel />}
 
       </div>
 

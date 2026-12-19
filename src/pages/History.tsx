@@ -176,13 +176,19 @@ export default function History() {
             const isSub = item.itemCategory === 'submission';
             const isMicro = item.itemCategory === 'micro_job';
             const isDaily = item.itemCategory === 'daily_job';
+            const resolvedMethod = item.payment_method ?? item.method ?? item.gateway ?? 'Withdraw';
+            const resolvedAccount = item.account_number ?? item.number ?? item.phone ?? '';
+            const normStatus = String(item.status || 'pending').trim().toLowerCase();
+            const isApproved = ['approved', 'paid', 'completed', 'success'].includes(normStatus);
+            const isRejected = normStatus === 'rejected' || normStatus === 'cancelled' || normStatus === 'failed';
+            const isPending = !isApproved && !isRejected;
             
             let labelText = '';
             let labelClasses = '';
             
             if (!isSub && !isMicro && !isDaily) {
-              labelText = `${item.payment_method} Withdraw`;
-              labelClasses = item.payment_method === 'bKash' ? 'bg-[#E2136E]/10 text-[#E2136E] border border-[#E2136E]/20' : 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20';
+              labelText = `${resolvedMethod} Withdraw`;
+              labelClasses = String(resolvedMethod).toLowerCase() === 'bkash' ? 'bg-[#E2136E]/10 text-[#E2136E] border border-[#E2136E]/20' : 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20';
             } else if (isMicro) {
               labelText = 'Micro Job';
               labelClasses = 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20';
@@ -212,16 +218,16 @@ export default function History() {
                     <span className="text-sm font-black text-slate-900 dark:text-slate-200">
                       ৳{isSub ? item.price_at_submission : (!isMicro && !isDaily ? item.amount : item.reward)}
                     </span>
-                    {item.status === 'Pending' && <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-400/20 px-2 py-1 rounded-full"><Clock className="w-3 h-3" /> Pending</span>}
-                    {item.status === 'Approved' && <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-400/10 border border-emerald-200 dark:border-emerald-400/20 px-2 py-1 rounded-full"><CheckCircle2 className="w-3 h-3" /> Approved</span>}
-                    {item.status === 'Rejected' && <span className="flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-400/10 border border-rose-200 dark:border-rose-400/20 px-2 py-1 rounded-full"><XCircle className="w-3 h-3" /> Rejected</span>}
+                    {isPending && <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-400/20 px-2 py-1 rounded-full"><Clock className="w-3 h-3" /> Pending</span>}
+                    {isApproved && <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-400/10 border border-emerald-200 dark:border-emerald-400/20 px-2 py-1 rounded-full"><CheckCircle2 className="w-3 h-3" /> {normStatus === 'paid' ? 'Paid' : 'Approved'}</span>}
+                    {isRejected && <span className="flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-400/10 border border-rose-200 dark:border-rose-400/20 px-2 py-1 rounded-full"><XCircle className="w-3 h-3" /> Rejected</span>}
                   </div>
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                   {(!isSub && !isMicro && !isDaily) ? (
                     <div className="text-xs font-mono text-slate-700 dark:text-slate-300">
-                      <p><span className="text-orange-600 dark:text-orange-400/80 mr-2">Account:</span> {item.account_number}</p>
+                      <p><span className="text-orange-600 dark:text-orange-400/80 mr-2">Account:</span> {resolvedAccount}</p>
                     </div>
                   ) : (isMicro || isDaily) ? (
                     <div className="text-xs font-mono text-slate-700 dark:text-slate-300 space-y-2">

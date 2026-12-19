@@ -24,7 +24,7 @@ export default function ActivityLog() {
           supabase.from('submissions').select('id, type, status, created_at, itemCategory: type').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5),
           supabase.from('micro_job_submissions').select('id, micro_jobs(title), status, created_at').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5),
           supabase.from('daily_job_submissions').select('id, daily_jobs(title), status, created_at').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5),
-          supabase.from('withdrawals').select('id, payment_method, status, created_at').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5)
+          supabase.from('withdrawals').select('*').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5)
         ]);
 
         let combined = [
@@ -32,7 +32,7 @@ export default function ActivityLog() {
             id: s.id,
             type: s.itemCategory === 'gmail' ? 'Gmail Job' : s.itemCategory === 'facebook' ? 'Facebook Job' : s.itemCategory === 'instagram' ? 'Instagram Job' : 'Gift Code Job',
             title: `Submitted ${s.itemCategory} account`,
-            status: s.status,
+            status: s.status || 'pending',
             date: s.created_at,
             category: 'job'
           })),
@@ -43,7 +43,7 @@ export default function ActivityLog() {
               id: m.id,
               type: 'Micro Job',
               title: title,
-              status: m.status,
+              status: m.status || 'pending',
               date: m.created_at,
               category: 'job'
             };
@@ -55,16 +55,16 @@ export default function ActivityLog() {
               id: d.id,
               type: 'Daily Job',
               title: title,
-              status: d.status,
+              status: d.status || 'pending',
               date: d.created_at,
               category: 'job'
             };
           }),
-          ...(withdrawals || []).map(w => ({
+          ...(withdrawals || []).map((w: any) => ({
             id: w.id,
             type: 'Withdrawal',
-            title: `Withdraw via ${w.payment_method}`,
-            status: w.status,
+            title: `Withdraw via ${w.payment_method ?? w.method ?? w.gateway ?? 'Payment'}`,
+            status: w.status || 'pending',
             date: w.created_at,
             category: 'withdrawal'
           }))
@@ -114,20 +114,30 @@ export default function ActivityLog() {
   return (
     <div className="space-y-4">
       {activities.map((act, index) => {
+        const normalizedStatus = String(act.status || '').trim().toLowerCase();
+        const isApproved = ['approved', 'paid', 'completed', 'success'].includes(normalizedStatus);
+        const isRejected = normalizedStatus === 'rejected' || normalizedStatus === 'cancelled' || normalizedStatus === 'failed';
+
         let Icon = Clock;
         let statusColor = 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20';
-        
-        if (act.status === 'Approved') {
+        let statusTextColor = 'text-amber-600 dark:text-amber-400';
+        let statusLabel = 'PENDING';
+
+        if (isApproved) {
           Icon = CheckCircle2;
           statusColor = 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-        } else if (act.status === 'Rejected') {
+          statusTextColor = 'text-emerald-600 dark:text-emerald-400';
+          statusLabel = normalizedStatus === 'paid' ? 'PAID' : 'APPROVED';
+        } else if (isRejected) {
           Icon = XCircle;
           statusColor = 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
+          statusTextColor = 'text-rose-600 dark:text-rose-400';
+          statusLabel = 'REJECTED';
         }
 
         if (act.category === 'status') {
-            Icon = AlertTriangle;
-            statusColor = 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
+          Icon = AlertTriangle;
+          statusColor = 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
         }
 
         return (
@@ -143,7 +153,7 @@ export default function ActivityLog() {
               <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{act.title}</p>
               {act.category !== 'status' && (
                 <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                  Status: <span className={statusColor.split(' ')[0]}>{act.status}</span>
+                  STATUS: <span className={statusTextColor}>{statusLabel}</span>
                 </div>
               )}
             </div>

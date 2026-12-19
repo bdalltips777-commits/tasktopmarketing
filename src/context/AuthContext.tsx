@@ -9,6 +9,7 @@ import {
   isTelegramMiniAppEnv,
   prepareTelegramWebApp,
 } from '../lib/telegramMiniApp';
+import LogoutConfirmModal from '../components/LogoutConfirmModal';
 
 export type PanelMode = 'admin' | 'user';
 const PANEL_MODE_STORAGE_KEY = 'ttm_panel_mode';
@@ -138,6 +139,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [panelMode, setPanelMode] = useState<PanelMode>('user');
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const syncSeqRef = React.useRef(0);
   const profileRef = React.useRef<Profile | null>(null);
   const manualSignInRef = React.useRef(false);
@@ -715,7 +718,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           `📧 <b>Email:</b> ${escapeTelegramHtml(email)}\n` +
           `🌐 <b>IP Address:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
           `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`,
+          'auth_login_blocked'
         );
         await supabase.auth.signOut();
         throw new Error('ACCOUNT_SUSPENDED');
@@ -728,7 +732,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         `🛡️ <b>Role:</b> ${escapeTelegramHtml((p?.role || 'user').toUpperCase())}\n` +
         `🌐 <b>Login IP:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
         `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
-        `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
+        `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`,
+        'auth_login'
       );
 
       if (p) {
@@ -775,25 +780,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       `🌐 <b>Signup IP:</b> <code>${escapeTelegramHtml(ip)}</code>\n` +
       `🔗 <b>Referred By:</b> ${escapeTelegramHtml(referredBy ? referredBy : 'None')}\n` +
       `📱 <b>Device:</b> ${escapeTelegramHtml(deviceSummary)}\n` +
-      `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`
+      `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}`,
+      'auth_signup'
     );
 
     return data;
   };
 
   const logout = async () => {
+    setShowLogoutModal(true);
+  };
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
     setAuthError(null);
     try {
       sessionStorage.removeItem(PANEL_MODE_STORAGE_KEY);
     } catch {}
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      setAuthError(error.message);
-      throw error;
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        setAuthError(error.message);
+        throw error;
+      }
+      setUser(null);
+      setProfileState(null);
+      setPanelMode('user');
+      setShowLogoutModal(false);
+    } finally {
+      setLoggingOut(false);
     }
-    setUser(null);
-    setProfileState(null);
-    setPanelMode('user');
   };
 
   const isAdmin = Boolean(user && profile && isAdminRecord(profile));
@@ -818,6 +834,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      <LogoutConfirmModal
+        open={showLogoutModal}
+        loading={loggingOut}
+        onCancel={() => !loggingOut && setShowLogoutModal(false)}
+        onConfirm={() => {
+          void confirmLogout().catch((err) => {
+            console.error('Logout error:', err);
+          });
+        }}
+      />
     </AuthContext.Provider>
   );
 }

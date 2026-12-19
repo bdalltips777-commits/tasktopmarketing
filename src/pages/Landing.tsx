@@ -199,12 +199,12 @@ export default function Landing() {
   ];
 
   return (
-    <div className="min-h-screen text-slate-900 dark:text-slate-100 font-sans selection:bg-indigo-600 selection:text-white transition-colors duration-200">
+    <div className="min-h-screen w-full overflow-x-clip text-slate-900 dark:text-slate-100 font-sans selection:bg-indigo-600 selection:text-white transition-colors duration-200">
       {/* Sticky Single-Row Top Header */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-white/70 dark:bg-slate-950/85 border-b border-indigo-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand with Circular Double-Ring Gradient Logo */}
-          <Link to="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <Link to="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="p-[2.5px] rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-indigo-600 shadow-md shadow-indigo-500/25 shrink-0">
               <div className="p-[1.5px] rounded-full bg-white dark:bg-slate-950">
                 <img
@@ -214,7 +214,7 @@ export default function Landing() {
                 />
               </div>
             </div>
-            <span className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            <span className="text-xs sm:text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
               Task Top Marketing
             </span>
           </Link>
@@ -248,32 +248,34 @@ export default function Landing() {
           </nav>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggleButton variant="header" />
 
             {user ? (
               <Link
                 to="/"
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black shadow-md shadow-indigo-600/20 transition whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-sm font-black shadow-md shadow-indigo-600/20 transition whitespace-nowrap shrink-0"
               >
-                <LayoutDashboard className="w-4 h-4" />
+                <LayoutDashboard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 <span>ড্যাশবোর্ড</span>
               </Link>
             ) : (
               <>
                 <Link
                   to="/login"
-                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-indigo-200 dark:border-slate-700 text-indigo-700 dark:text-slate-100 text-xs sm:text-sm font-black transition whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-indigo-200 dark:border-slate-700 text-indigo-700 dark:text-slate-100 text-[11px] sm:text-sm font-black transition whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  <span>User Login</span>
+                  <span className="sm:hidden">Login</span>
+                  <span className="hidden sm:inline">User Login</span>
                 </Link>
                 <Link
                   to={signupPath}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs sm:text-sm font-black shadow-md shadow-indigo-600/20 transition whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-[11px] sm:text-sm font-black shadow-md shadow-indigo-600/20 transition whitespace-nowrap shrink-0"
                 >
                   <UserPlus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  <span>Create Account</span>
+                  <span className="sm:hidden">Sign Up</span>
+                  <span className="hidden sm:inline">Create Account</span>
                 </Link>
               </>
             )}
@@ -281,16 +283,16 @@ export default function Landing() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 overflow-x-clip">
         {/* Clean Editorial Hero Section (No Banners) */}
         <section className="pt-10 pb-12 sm:pt-14 sm:pb-16 lg:pt-18 lg:pb-20">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
-            className="max-w-4xl space-y-6 text-left"
+            className="max-w-4xl min-w-0 space-y-6 text-left"
           >
-            <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            <p className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 break-words">
               Task Top Marketing · বাংলাদেশের নির্ভরযোগ্য মাইক্রো-টাস্ক ও অ্যাকাউন্ট মার্কেটিং প্ল্যাটফর্ম
             </p>
 
@@ -344,28 +346,28 @@ export default function Landing() {
             </div>
 
             {/* Clean Key Platform Numbers Strip */}
-            <div className="pt-6 border-t border-indigo-100 dark:border-slate-800/80 grid grid-cols-3 gap-4 max-w-2xl">
-              <div>
-                <p className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+            <div className="pt-6 border-t border-indigo-100 dark:border-slate-800/80 grid grid-cols-3 gap-2 sm:gap-4 max-w-2xl">
+              <div className="min-w-0">
+                <p className="text-lg sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums leading-tight">
                   {formatTaka(settings.min_withdraw)}
                 </p>
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5 break-words">
                   মিনিমাম উইথড্র
                 </p>
               </div>
-              <div className="border-x border-indigo-100 dark:border-slate-800 px-3">
-                <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+              <div className="border-x border-indigo-100 dark:border-slate-800 px-2 sm:px-3 min-w-0">
+                <p className="text-base sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight">
                   ১২–২৪ ঘণ্টা
                 </p>
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5 break-words">
                   বিকাশ ও নগদ পেমেন্ট
                 </p>
               </div>
-              <div>
-                <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 tabular-nums">
+              <div className="min-w-0">
+                <p className="text-lg sm:text-2xl font-black text-rose-600 dark:text-rose-400 tabular-nums leading-tight">
                   {formatTaka(settings.referral_bonus)}
                 </p>
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-400 mt-0.5 break-words">
                   প্রতি রেফার বোনাস
                 </p>
               </div>
@@ -413,7 +415,7 @@ export default function Landing() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: i * 0.05 }}
-                  className={`${card.span} ${card.lightCard} dark:bg-none dark:bg-slate-900/90 dark:border-slate-800 dark:hover:border-indigo-500/40 rounded-3xl border p-6 sm:p-7 shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col justify-between gap-5`}
+                  className={`${card.span} ${card.lightCard} min-w-0 dark:bg-none dark:bg-slate-900/90 dark:border-slate-800 dark:hover:border-indigo-500/40 rounded-3xl border p-5 sm:p-7 shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col justify-between gap-5`}
                 >
                   <div className="space-y-4">
                     <div className="flex items-start justify-between gap-4">
@@ -479,7 +481,7 @@ export default function Landing() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.2 }}
                 transition={{ delay: idx * 0.06 }}
-                className={`${item.lightBg} dark:bg-none dark:bg-slate-900/90 dark:border-slate-800 rounded-3xl p-6 space-y-3 shadow-sm`}
+                className={`${item.lightBg} min-w-0 dark:bg-none dark:bg-slate-900/90 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-3 shadow-sm`}
               >
                 <span className={`text-2xl font-black tabular-nums ${item.stepColor}`}>
                   {item.step}
@@ -515,7 +517,7 @@ export default function Landing() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-100/95 to-teal-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-emerald-300/90 dark:border-slate-800 space-y-2 shadow-sm">
+            <div className="min-w-0 p-5 rounded-3xl bg-gradient-to-br from-emerald-100/95 to-teal-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-emerald-300/90 dark:border-slate-800 space-y-2 shadow-sm">
               <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-400 font-black text-sm">
                 <Wallet className="w-4 h-4 shrink-0" />
                 <span>দ্রুত বিকাশ ও নগদ উইথড্র</span>
@@ -526,7 +528,7 @@ export default function Landing() {
               </p>
             </div>
 
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-indigo-100/95 to-violet-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-indigo-300/90 dark:border-slate-800 space-y-2 shadow-sm">
+            <div className="min-w-0 p-5 rounded-3xl bg-gradient-to-br from-indigo-100/95 to-violet-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-indigo-300/90 dark:border-slate-800 space-y-2 shadow-sm">
               <div className="flex items-center gap-2 text-indigo-800 dark:text-indigo-400 font-black text-sm">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>সাকসেস রেট ও মান নিয়ন্ত্রণ</span>
@@ -537,7 +539,7 @@ export default function Landing() {
               </p>
             </div>
 
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-amber-100/95 to-orange-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-amber-300/90 dark:border-slate-800 space-y-2 shadow-sm">
+            <div className="min-w-0 p-5 rounded-3xl bg-gradient-to-br from-amber-100/95 to-orange-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-amber-300/90 dark:border-slate-800 space-y-2 shadow-sm">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400 font-black text-sm">
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>বোনাস, গিফট কোড ও লিডারবোর্ড</span>
@@ -548,7 +550,7 @@ export default function Landing() {
               </p>
             </div>
 
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-sky-100/95 to-cyan-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-sky-300/90 dark:border-slate-800 space-y-2 shadow-sm">
+            <div className="min-w-0 p-5 rounded-3xl bg-gradient-to-br from-sky-100/95 to-cyan-50/90 dark:bg-none dark:bg-slate-900/90 border-2 border-sky-300/90 dark:border-slate-800 space-y-2 shadow-sm">
               <div className="flex items-center gap-2 text-sky-800 dark:text-sky-400 font-black text-sm">
                 <Smartphone className="w-4 h-4 shrink-0" />
                 <span>মোবাইল ও পিসি ফ্রেন্ডলি</span>

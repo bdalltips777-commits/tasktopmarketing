@@ -152,7 +152,8 @@ export default function Deposit() {
           `💰 <b>Amount:</b> ৳${numAmount.toFixed(2)}\n` +
           `📞 <b>Sender:</b> <code>${escapeTelegramHtml(cleanSender)}</code>\n` +
           `🧾 <b>TrxID:</b> <code>${escapeTelegramHtml(cleanTrx)}</code>\n` +
-          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`
+          `🕒 <b>Time:</b> ${escapeTelegramHtml(formatBdTime())}`,
+        'deposit_request'
       );
 
       setSenderNumber('');

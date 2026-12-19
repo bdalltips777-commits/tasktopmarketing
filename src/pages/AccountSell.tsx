@@ -154,7 +154,7 @@ export default function AccountSell() {
       else details = credentials.email || formData.gmailAccount;
       
       const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> ${submissionType.toUpperCase()} Account\n👤 <b>User:</b> ${user.email}\n📝 <b>Details:</b> ${details}\n💰 <b>Price:</b> ৳${price}`;
-      sendTelegramMessage(message);
+      sendTelegramMessage(message, 'work_account_sell');
 
       setSuccess(true);
       setFormData({ gmailAccount: '', gmailPassword: '', fbUid: '', fbEmailPhone: '', fbPassword: settings?.fb_password || '', fb2FA: '', igUsername: '', igPassword: '', ig2FA: '' });

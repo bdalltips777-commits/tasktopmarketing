@@ -281,7 +281,7 @@ export default function Withdraw() {
       await refreshProfile();
 
       const message = `💰 <b>New Withdrawal Request!</b>\n👤 <b>User:</b> ${user.email || profile.full_name || user.id}\n💵 <b>Amount:</b> ${withdrawAmount} BDT\n🏦 <b>Method:</b> ${paymentMethod} (${cleanedAccountNumber})`;
-      sendTelegramMessage(message);
+      sendTelegramMessage(message, 'withdraw_request');
 
       showToast('success', 'উইথড্র রিকোয়েস্ট সফলভাবে জমা হয়েছে!');
       setSuccess(true);

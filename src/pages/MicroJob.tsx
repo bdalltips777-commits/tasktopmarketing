@@ -306,7 +306,7 @@ export default function MicroJob() {
       }\n📝 <b>Job Title:</b> ${job.title}\n🔗 <b>Proof:</b> ${proofText}${
         proofImage ? '\n📸 <b>Screenshot Included!</b>' : ''
       }`;
-      sendTelegramMessage(message);
+      sendTelegramMessage(message, 'work_micro_job');
 
       setSubmissionFeedback((prev) => ({
         ...prev,

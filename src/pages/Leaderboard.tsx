@@ -8,8 +8,6 @@ import { motion } from 'motion/react';
 interface LeaderboardRow {
   user_id: string;
   full_name: string | null;
-  telegram_username: string | null;
-  auth_provider: string | null;
   active_referrals: number;
 }
 
@@ -32,7 +30,7 @@ export default function Leaderboard() {
       // (Bypasses RLS restrictions on client-side `referrals` queries for other users)
       const { data, error: viewError } = await supabase
         .from('referral_leaderboard')
-        .select('user_id, full_name, telegram_username, auth_provider, active_referrals')
+        .select('user_id, full_name, active_referrals')
         .gt('active_referrals', 0)
         .order('active_referrals', { ascending: false });
 
@@ -44,8 +42,6 @@ export default function Leaderboard() {
         .map((row: any) => ({
           user_id: String(row.user_id || ''),
           full_name: row.full_name ?? null,
-          telegram_username: row.telegram_username ?? null,
-          auth_provider: row.auth_provider ?? null,
           active_referrals: Number(row.active_referrals || 0),
         }))
         .filter((row) => Boolean(row.user_id) && row.active_referrals >= 1)
@@ -123,12 +119,7 @@ export default function Leaderboard() {
               const isThird = rank === 3;
               const isCurrentUser = Boolean(profile?.id && profile.id === leader.user_id);
 
-              const cleanUsername = leader.telegram_username
-                ? leader.telegram_username.replace(/^@/, '').trim()
-                : '';
-              const displayName =
-                leader.full_name?.trim() ||
-                (cleanUsername ? `@${cleanUsername}` : 'Top Referrer');
+              const displayName = leader.full_name?.trim() || 'Top Referrer';
 
               let cardBg = 'bg-white dark:bg-slate-900/80';
               let borderColor = isCurrentUser
@@ -265,11 +256,6 @@ export default function Leaderboard() {
                           </span>
                         )}
                       </div>
-                      {cleanUsername && (leader.auth_provider === 'telegram' || leader.full_name?.trim()) && (
-                        <p className="text-xs font-bold text-sky-600 dark:text-sky-400 truncate mt-0.5">
-                          @{cleanUsername}
-                        </p>
-                      )}
                     </div>
 
                     {/* Active Referrals Score */}
