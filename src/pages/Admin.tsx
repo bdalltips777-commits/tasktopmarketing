@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send, Radio } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
@@ -13,6 +13,7 @@ import DepositAdminPanel from '../components/DepositAdminPanel';
 import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
 import ReferralsAdminPanel, { normalizeReferralCategory } from '../components/ReferralsAdminPanel';
 import TelegramAdminPanel from '../components/TelegramAdminPanel';
+import MandatoryChannelsAdminPanel from '../components/MandatoryChannelsAdminPanel';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -83,7 +84,7 @@ function resolveWithdrawMethodConfig(
 
 export default function Admin() {
   const { user, profile, isAdmin, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules' | 'telegram'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules' | 'telegram' | 'mandatory_channels'>('settings');
   
   const [settings, setSettings] = useState<any>({
     gmail_price: 10.00,
@@ -2281,6 +2282,9 @@ export default function Admin() {
           </button>
           <button onClick={() => setActiveTab('telegram')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'telegram' ? 'border-sky-500 text-sky-400 bg-sky-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
             <Send className="w-4 h-4" /> Telegram Bot
+          </button>
+          <button onClick={() => setActiveTab('mandatory_channels')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'mandatory_channels' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
+            <Radio className="w-4 h-4" /> Mandatory Channels
           </button>
         </div>
       </div>
@@ -4517,6 +4521,9 @@ export default function Admin() {
 
         {/* Tab: Telegram Bot & Notification Manager */}
         {activeTab === 'telegram' && <TelegramAdminPanel />}
+
+        {/* Tab: Mandatory Channels (Force Subscribe) */}
+        {activeTab === 'mandatory_channels' && <MandatoryChannelsAdminPanel />}
 
       </div>
 

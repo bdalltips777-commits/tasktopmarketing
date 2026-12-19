@@ -18,6 +18,7 @@ import LuckySpin from './pages/LuckySpin';
 import DailyTarget from './pages/DailyTarget';
 import Deposit from './pages/Deposit';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+import MandatoryJoinModal from './components/MandatoryJoinModal';
 import { ThemeProvider } from './context/ThemeContext';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
@@ -120,6 +121,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <PWAInstallPrompt />
+          <MandatoryJoinModal />
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>
