@@ -10,6 +10,7 @@ import {
   prepareTelegramWebApp,
 } from '../lib/telegramMiniApp';
 import LogoutConfirmModal from '../components/LogoutConfirmModal';
+import { PRESENCE_HEARTBEAT_INTERVAL_MS, sendPresenceHeartbeat } from '../lib/presence';
 
 export type PanelMode = 'admin' | 'user';
 const PANEL_MODE_STORAGE_KEY = 'ttm_panel_mode';
@@ -27,6 +28,7 @@ export interface Profile {
   isVerified?: boolean;
   show_recovery_modal?: boolean;
   lastIp?: string;
+  lastSeenAt?: string | null;
   telegramId?: string | null;
   telegramUsername?: string | null;
   authProvider?: string;
@@ -328,6 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isVerified: Boolean(profileRow.is_verified),
         show_recovery_modal: isVerifiedAdmin ? false : (profileRow.show_recovery_modal || false),
         lastIp: profileRow.last_ip || '',
+        lastSeenAt: profileRow.last_seen_at || null,
         telegramId: profileRow.telegram_id || null,
         telegramUsername: profileRow.telegram_username || null,
         authProvider: profileRow.auth_provider || 'email',
@@ -814,6 +817,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isAdmin = Boolean(user && profile && isAdminRecord(profile));
   const effectivePanelMode: PanelMode = isAdmin ? panelMode : 'user';
+
+  // Background presence heartbeat for Admin Panel online dot / recent activity (1h)
+  useEffect(() => {
+    const activeUserId = user?.id;
+    if (!activeUserId) return;
+
+    const ping = (force = false) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void sendPresenceHeartbeat(activeUserId, force);
+    };
+
+    ping(true);
+
+    const intervalId = window.setInterval(() => ping(false), PRESENCE_HEARTBEAT_INTERVAL_MS);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') ping(false);
+    };
+    const handleFocus = () => ping(false);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [user?.id]);
 
   return (
     <AuthContext.Provider

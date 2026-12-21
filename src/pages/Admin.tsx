@@ -6,6 +6,7 @@ import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
 import { sendTelegramMessage, escapeTelegramHtml, formatBdTime } from '../lib/telegram';
 import { isAdminRecord } from '../lib/adminAccess';
+import { getUserPresence } from '../lib/presence';
 import PanelModeSwitch from '../components/PanelModeSwitch';
 import WithdrawControlPanel from '../components/WithdrawControlPanel';
 import TargetsAndSpinAdmin from '../components/TargetsAndSpinAdmin';
@@ -58,6 +59,14 @@ import {
   deleteMicroJobMeta,
   resolveJobDetails,
 } from '../lib/microJobMetaConfig';
+import {
+  ReferralRulesConfig,
+  DEFAULT_REFERRAL_RULES_CONFIG,
+  loadReferralRulesConfig,
+  saveReferralRulesConfig,
+  resolveSubmissionReferralTaskType,
+  countUserQualifyingSubmissions,
+} from '../lib/referralRulesConfig';
 
 type NormalizedWithdrawalCategory = 'Pending' | 'Approved' | 'Rejected';
 
@@ -157,8 +166,10 @@ export default function Admin() {
 
   // User Management extra states
   const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [userSortBy, setUserSortBy] = useState<'newest' | 'oldest' | 'balance_high' | 'balance_low' | 'jobs_high' | 'referrals_high' | 'blocked_first'>('newest');
+  const [userSortBy, setUserSortBy] = useState<'newest' | 'oldest' | 'balance_high' | 'balance_low' | 'jobs_high' | 'referrals_high' | 'blocked_first' | 'recently_active'>('newest');
   const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
+  const [userPresenceFilter, setUserPresenceFilter] = useState<'all' | 'online' | 'recent'>('all');
+  const [presenceNow, setPresenceNow] = useState<number>(() => Date.now());
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState<number>(50);
   const [isRefreshingUsers, setIsRefreshingUsers] = useState(false);
@@ -200,6 +211,12 @@ export default function Admin() {
   // Auto-Suspend / Success Rate Control states
   const [autoBanConfig, setAutoBanConfig] = useState<AutoBanConfig>(DEFAULT_AUTO_BAN_CONFIG);
   const [savingAutoBanConfig, setSavingAutoBanConfig] = useState(false);
+
+  // Dynamic Referral Rules Control states
+  const [referralRulesConfig, setReferralRulesConfig] = useState<ReferralRulesConfig>(
+    DEFAULT_REFERRAL_RULES_CONFIG
+  );
+  const [savingReferralRules, setSavingReferralRules] = useState(false);
 
   // Confirmation modal states
   const [userToBlock, setUserToBlock] = useState<any | null>(null);
@@ -264,6 +281,26 @@ export default function Admin() {
     fetchWithdrawalsData();
   }, [isAdmin, activeTab]);
 
+  // Keep relative offline minutes ("5m") ticking and refresh user presence while on User Management tab
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'users') return;
+
+    const tickId = window.setInterval(() => {
+      setPresenceNow(Date.now());
+    }, 30000);
+
+    const refreshId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchAllUsersData();
+      }
+    }, 60000);
+
+    return () => {
+      window.clearInterval(tickId);
+      window.clearInterval(refreshId);
+    };
+  }, [isAdmin, activeTab]);
+
   const fetchAdminData = async () => {
     setLoading(true);
     try {
@@ -303,7 +340,7 @@ export default function Admin() {
         });
       }
 
-      const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg, loadedVerifyFeeCfg, loadedAutoBanCfg, loadedMicroJobMeta] = await Promise.all([
+      const [loadedWithdrawCfg, loadedTargetsCfg, loadedSpinCfg, loadedDepositCfg, loadedVerifyFeeCfg, loadedAutoBanCfg, loadedMicroJobMeta, loadedReferralRules] = await Promise.all([
         loadWithdrawSettings(),
         loadDailyTargetsConfig(),
         loadLuckySpinConfig(),
@@ -311,6 +348,7 @@ export default function Admin() {
         loadVerificationFeeConfig(),
         loadAutoBanConfig(),
         loadMicroJobMetaMap(),
+        loadReferralRulesConfig(),
       ]);
       setWithdrawSettings(loadedWithdrawCfg);
       setDailyTargetsConfig(loadedTargetsCfg);
@@ -319,6 +357,7 @@ export default function Admin() {
       setVerificationFeeConfig(loadedVerifyFeeCfg);
       setAutoBanConfig(loadedAutoBanCfg);
       setMicroJobMetaMap(loadedMicroJobMeta);
+      setReferralRulesConfig(loadedReferralRules);
 
       let allSubmissions: any[] = [];
       
@@ -580,13 +619,31 @@ export default function Admin() {
 
       if (allRefs) {
         const subSource = providedSubs || submissions;
+        const activeRules = await loadReferralRulesConfig();
+        setReferralRulesConfig(activeRules);
+        const activationSet = new Set(activeRules.allowed_activation_tasks);
+        const expireSet = new Set(activeRules.allowed_expire_tasks);
+
         const gmailApprovedByUser = new Map<string, number>();
+        const qualApprovedByUser = new Map<string, number>();
+        const qualRejectedByUser = new Map<string, number>();
+
         subSource.forEach((s: any) => {
-          if (
-            String(s.status || '').trim().toLowerCase() === 'approved' &&
-            String(s.type || '').trim().toLowerCase() === 'gmail'
-          ) {
-            gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
+          const st = String(s.status || '').trim().toLowerCase();
+          const taskType = resolveSubmissionReferralTaskType(s.table_source, s.type);
+          if (!taskType) return;
+
+          if (st === 'approved') {
+            if (taskType === 'gmail') {
+              gmailApprovedByUser.set(s.user_id, (gmailApprovedByUser.get(s.user_id) || 0) + 1);
+            }
+            if (activationSet.has(taskType)) {
+              qualApprovedByUser.set(s.user_id, (qualApprovedByUser.get(s.user_id) || 0) + 1);
+            }
+          } else if (st === 'rejected') {
+            if (expireSet.has(taskType)) {
+              qualRejectedByUser.set(s.user_id, (qualRejectedByUser.get(s.user_id) || 0) + 1);
+            }
           }
         });
 
@@ -614,6 +671,8 @@ export default function Admin() {
               referred_tg_id: referred?.telegram_id || null,
               referred_auth_provider: referred?.auth_provider || 'email',
               gmail_approved_count: gmailApprovedByUser.get(r.referred_user_id) || 0,
+              qualifying_approved_count: qualApprovedByUser.get(r.referred_user_id) || 0,
+              qualifying_rejected_count: qualRejectedByUser.get(r.referred_user_id) || 0,
             };
           })
         );
@@ -812,6 +871,27 @@ export default function Admin() {
       showToast('Error rejecting referral: ' + err.message, 'error');
     } finally {
       setActioningId(null);
+    }
+  };
+
+  const handleSaveReferralRules = async (cfgToSave: ReferralRulesConfig) => {
+    setSavingReferralRules(true);
+    try {
+      const res = await saveReferralRulesConfig(cfgToSave);
+      if (!res.success) {
+        throw new Error(res.error || 'Failed to save referral rules');
+      }
+      setReferralRulesConfig(res.normalized);
+      setSettings((prev: any) => ({
+        ...prev,
+        referral_required_gmail_count: res.normalized.required_approved_count,
+      }));
+      await fetchReferralsData();
+      showToast('রেফারেল রুলস সফলভাবে সেভ হয়েছে!', 'success');
+    } catch (err: any) {
+      showToast('Error saving referral rules: ' + (err?.message || 'Unknown error'), 'error');
+    } finally {
+      setSavingReferralRules(false);
     }
   };
 
@@ -1212,18 +1292,14 @@ export default function Admin() {
         telegram_channel_link: settings.telegram_channel_link || ''
       };
 
-      // Always keep page_rules referral_settings synced as schema fallback
-      await supabase.from('page_rules').upsert(
-        {
-          page_type: 'referral_settings',
-          rules_text: JSON.stringify({
-            required_gmail_count: safeReqGmailCount,
-            gmail_only: true,
-          }),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'page_type' }
-      );
+      // Sync legacy settings tab count while preserving all dynamic referral rules
+      const syncedReferralRules: ReferralRulesConfig = {
+        ...referralRulesConfig,
+        required_approved_count: safeReqGmailCount,
+        required_gmail_count: safeReqGmailCount,
+      };
+      await saveReferralRulesConfig(syncedReferralRules);
+      setReferralRulesConfig(syncedReferralRules);
 
       const { error } = await supabase
         .from('system_settings')
@@ -1333,41 +1409,31 @@ export default function Admin() {
         }
       }
 
-      // STRICT GMAIL-ONLY REFERRAL ACTIVATION:
-      // Facebook, Instagram, Micro Jobs, and Daily Jobs NEVER activate or alter referrals.
-      const isGmailSubmission =
-        String(submission.type || '').trim().toLowerCase() === 'gmail' &&
-        (!submission.table_source || submission.table_source === 'submissions');
+      // DYNAMIC ADMIN-CONTROLLED REFERRAL ACTIVATION:
+      // Reads activation toggle, required approved count, and selected task types from page_rules.
+      const subTaskType = resolveSubmissionReferralTaskType(submission.table_source, submission.type);
+      const latestRefRules = await loadReferralRulesConfig();
+      setReferralRulesConfig(latestRefRules);
 
-      if (isGmailSubmission) {
-        const [{ data: sysSettings }, { data: refRule }] = await Promise.all([
-          supabase.from('system_settings').select('referral_bonus, referral_required_gmail_count').eq('id', 1).maybeSingle(),
-          supabase.from('page_rules').select('rules_text').eq('page_type', 'referral_settings').maybeSingle(),
-        ]);
+      const qualifiesForActivation =
+        !latestRefRules.activation_condition_enabled ||
+        Boolean(subTaskType && latestRefRules.allowed_activation_tasks.includes(subTaskType));
+
+      if (qualifiesForActivation) {
+        const { data: sysSettings } = await supabase
+          .from('system_settings')
+          .select('referral_bonus')
+          .eq('id', 1)
+          .maybeSingle();
 
         const exactBonus = Number(sysSettings?.referral_bonus ?? settings?.referral_bonus ?? 5.0);
-        let requiredGmailCount = Number(
-          sysSettings?.referral_required_gmail_count ?? settings?.referral_required_gmail_count ?? 0
-        );
-        if ((!requiredGmailCount || requiredGmailCount < 1) && refRule?.rules_text) {
-          try {
-            const parsed = JSON.parse(refRule.rules_text);
-            if (parsed?.required_gmail_count) {
-              requiredGmailCount = Number(parsed.required_gmail_count);
-            }
-          } catch {}
-        }
-        requiredGmailCount = Math.max(1, Math.floor(requiredGmailCount || 1));
-
-        // Count how many APPROVED Gmail submissions this user now has in total
-        const { count: approvedGmailCount } = await supabase
-          .from('submissions')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', submission.user_id)
-          .ilike('type', 'gmail')
-          .ilike('status', 'approved');
-
-        const totalGmailApproved = Number(approvedGmailCount ?? 0);
+        const totalQualApproved = latestRefRules.activation_condition_enabled
+          ? await countUserQualifyingSubmissions(
+              submission.user_id,
+              latestRefRules.allowed_activation_tasks,
+              'approved'
+            )
+          : latestRefRules.required_approved_count;
 
         // Ensure a referral row exists if user was referred
         const { data: existingRefs, error: refError } = await supabase
@@ -1398,8 +1464,11 @@ export default function Admin() {
           }
         }
 
-        // Only activate Pending -> Active when approved Gmail count reaches Admin threshold
-        if (currentRefRow && totalGmailApproved >= requiredGmailCount) {
+        const shouldActivate =
+          !latestRefRules.activation_condition_enabled ||
+          totalQualApproved >= latestRefRules.required_approved_count;
+
+        if (currentRefRow && shouldActivate) {
           if (normalizeReferralCategory(currentRefRow.status) === 'Pending') {
             await supabase
               .from('referrals')
@@ -1418,17 +1487,23 @@ export default function Admin() {
                     ...r,
                     status: normalizeReferralCategory(r.status) === 'Pending' ? 'Active' : r.status,
                     reward_amount: exactBonus,
-                    gmail_approved_count: totalGmailApproved,
+                    qualifying_approved_count: totalQualApproved,
+                    gmail_approved_count:
+                      subTaskType === 'gmail' ? r.gmail_approved_count + 1 : r.gmail_approved_count,
                   }
                 : r
             )
           );
         } else {
-          // Threshold not yet met: keep Pending and update Gmail progress count
           setReferralsList((prev) =>
             prev.map((r) =>
               r.referred_user_id === submission.user_id
-                ? { ...r, gmail_approved_count: totalGmailApproved }
+                ? {
+                    ...r,
+                    qualifying_approved_count: totalQualApproved,
+                    gmail_approved_count:
+                      subTaskType === 'gmail' ? r.gmail_approved_count + 1 : r.gmail_approved_count,
+                  }
                 : r
             )
           );
@@ -1494,9 +1569,54 @@ export default function Admin() {
         if (error) throw new Error(error.message);
       }
 
-      // Referrals remain Pending on task rejection so referred users can still
-      // complete the required approved Gmail submissions (Admin can manually
-      // expire fake referrals from the Referrals tab).
+      // DYNAMIC ADMIN-CONTROLLED REFERRAL EXPIRATION:
+      // Only expires Pending referral if expire_condition_enabled is ON and rejected count reaches threshold.
+      try {
+        const rejTaskType = resolveSubmissionReferralTaskType(submission.table_source, submission.type);
+        const latestRefRules = await loadReferralRulesConfig();
+        setReferralRulesConfig(latestRefRules);
+
+        if (
+          latestRefRules.expire_condition_enabled &&
+          rejTaskType &&
+          latestRefRules.allowed_expire_tasks.includes(rejTaskType)
+        ) {
+          const totalQualRejected = await countUserQualifyingSubmissions(
+            submission.user_id,
+            latestRefRules.allowed_expire_tasks,
+            'rejected'
+          );
+
+          if (totalQualRejected >= latestRefRules.max_rejected_count) {
+            await supabase
+              .from('referrals')
+              .update({ status: 'Expired' })
+              .eq('referred_user_id', submission.user_id)
+              .in('status', ['Pending', 'pending']);
+
+            setReferralsList((prev) =>
+              prev.map((r) =>
+                r.referred_user_id === submission.user_id &&
+                normalizeReferralCategory(r.status) === 'Pending'
+                  ? { ...r, status: 'Expired', qualifying_rejected_count: totalQualRejected }
+                  : r.referred_user_id === submission.user_id
+                  ? { ...r, qualifying_rejected_count: totalQualRejected }
+                  : r
+              )
+            );
+          } else {
+            setReferralsList((prev) =>
+              prev.map((r) =>
+                r.referred_user_id === submission.user_id
+                  ? { ...r, qualifying_rejected_count: totalQualRejected }
+                  : r
+              )
+            );
+          }
+        }
+      } catch (refExpErr) {
+        console.warn('Referral expire check warning:', refExpErr);
+      }
 
       setSubmissions(prev => prev.map(s => {
         if (s.id === submission.id) {
@@ -1925,7 +2045,23 @@ export default function Admin() {
   // Reset page when search, filter, sort, or page size changes
   useEffect(() => {
     setUserPage(1);
-  }, [userSearchQuery, userSortBy, userStatusFilter, userPageSize]);
+  }, [userSearchQuery, userSortBy, userStatusFilter, userPresenceFilter, userPageSize]);
+
+  // Live online / recent activity (within 1 hour) counts
+  const presenceStats = React.useMemo(() => {
+    let online = 0;
+    let recent = 0;
+    for (const u of usersData) {
+      const p = getUserPresence(u.last_seen_at, presenceNow);
+      if (p.status === 'online') {
+        online += 1;
+        recent += 1;
+      } else if (p.status === 'recent') {
+        recent += 1;
+      }
+    }
+    return { online, recent };
+  }, [usersData, presenceNow]);
 
   // Filtered and sorted users
   const processedUsers = React.useMemo(() => {
@@ -1936,6 +2072,13 @@ export default function Admin() {
       list = list.filter(u => !u.is_blocked);
     } else if (userStatusFilter === 'blocked') {
       list = list.filter(u => u.is_blocked);
+    }
+
+    // Presence filter (Online now / Recent Activity within 1 hour)
+    if (userPresenceFilter === 'online') {
+      list = list.filter(u => getUserPresence(u.last_seen_at, presenceNow).status === 'online');
+    } else if (userPresenceFilter === 'recent') {
+      list = list.filter(u => getUserPresence(u.last_seen_at, presenceNow).status !== 'offline');
     }
 
     // Search query across email, full_name, phone_number, telegram_username, last_ip, and id
@@ -1954,7 +2097,15 @@ export default function Admin() {
 
     // Sorting
     list.sort((a, b) => {
-      if (userSortBy === 'balance_high') {
+      if (
+        userSortBy === 'recently_active' ||
+        ((userPresenceFilter === 'online' || userPresenceFilter === 'recent') && userSortBy === 'newest')
+      ) {
+        const aSeen = a.last_seen_at ? new Date(a.last_seen_at).getTime() : 0;
+        const bSeen = b.last_seen_at ? new Date(b.last_seen_at).getTime() : 0;
+        if (bSeen !== aSeen) return bSeen - aSeen;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      } else if (userSortBy === 'balance_high') {
         return (Number(b.wallet_balance) || 0) - (Number(a.wallet_balance) || 0);
       } else if (userSortBy === 'balance_low') {
         return (Number(a.wallet_balance) || 0) - (Number(b.wallet_balance) || 0);
@@ -1979,7 +2130,7 @@ export default function Admin() {
     });
 
     return list;
-  }, [usersData, userStatusFilter, userSearchQuery, userSortBy, submissions, referralCountsByUser]);
+  }, [usersData, userStatusFilter, userPresenceFilter, presenceNow, userSearchQuery, userSortBy, submissions, referralCountsByUser]);
 
   const totalUsersCount = processedUsers.length;
   const isAllPages = userPageSize >= 999999;
@@ -3345,6 +3496,7 @@ export default function Admin() {
                     className="bg-slate-950 border border-slate-800 text-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold focus:outline-none focus:border-indigo-500 transition cursor-pointer outline-none"
                   >
                     <option value="newest">Sort: Newest First</option>
+                    <option value="recently_active">Sort: Recently Active</option>
                     <option value="oldest">Sort: Oldest First</option>
                     <option value="balance_high">Sort: Highest Balance</option>
                     <option value="balance_low">Sort: Lowest Balance</option>
@@ -3377,6 +3529,56 @@ export default function Admin() {
                     <span className="hidden sm:inline">Refresh</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Active & Recent Activity Quick Filters */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/60">
+                <button
+                  type="button"
+                  onClick={() => setUserPresenceFilter('all')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    userPresenceFilter === 'all'
+                      ? 'bg-indigo-600/20 border-indigo-500/50 text-indigo-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  সব ইউজার
+                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-slate-300">
+                    {usersData.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUserPresenceFilter('online')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    userPresenceFilter === 'online'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-emerald-300 hover:border-emerald-500/30'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                  এক্টিভ (Online)
+                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                    {presenceStats.online}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUserPresenceFilter('recent')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    userPresenceFilter === 'recent'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300 hover:border-amber-500/30'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  রিসেন্ট এক্টিভিটি (1h)
+                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                    {presenceStats.recent}
+                  </span>
+                </button>
               </div>
 
               {/* Stats & Summary Bar */}
@@ -3449,25 +3651,47 @@ export default function Admin() {
                           )}
                         </td>
                         <td className="p-4 text-xs">
-                          {usr.last_ip ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(usr.last_ip);
-                                showToast(`IP copied: ${usr.last_ip}`, 'success');
-                              }}
-                              title="Click to copy IP"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-indigo-500/40 text-cyan-300 font-mono text-[11px] font-semibold transition active:scale-95"
-                            >
-                              <Globe className="w-3 h-3 text-cyan-400 shrink-0" />
-                              <span>{usr.last_ip}</span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium">
-                              <Globe className="w-3 h-3 text-slate-600" />
-                              Not recorded
-                            </span>
-                          )}
+                          {(() => {
+                            const presence = getUserPresence(usr.last_seen_at, presenceNow);
+                            return (
+                              <div className="inline-flex items-center gap-2">
+                                {usr.last_ip ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(usr.last_ip);
+                                      showToast(`IP copied: ${usr.last_ip}`, 'success');
+                                    }}
+                                    title="Click to copy IP"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-indigo-500/40 text-cyan-300 font-mono text-[11px] font-semibold transition active:scale-95"
+                                  >
+                                    <Globe className="w-3 h-3 text-cyan-400 shrink-0" />
+                                    <span>{usr.last_ip}</span>
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                                    <Globe className="w-3 h-3 text-slate-600" />
+                                    Not recorded
+                                  </span>
+                                )}
+
+                                {presence.status === 'online' && (
+                                  <span
+                                    title="অনলাইনে আছেন (Active now)"
+                                    className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)] animate-pulse shrink-0"
+                                  />
+                                )}
+                                {presence.status === 'recent' && presence.label && (
+                                  <span
+                                    title={`${presence.label} আগে অফলাইন হয়েছেন`}
+                                    className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-black leading-none tabular-nums shrink-0"
+                                  >
+                                    {presence.label}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="p-4">
                           <span
@@ -4511,7 +4735,11 @@ export default function Admin() {
           <ReferralsAdminPanel
             referrals={referralsList}
             defaultBonus={Number(settings?.referral_bonus || 5.0)}
-            requiredGmailCount={Math.max(1, Math.floor(Number(settings?.referral_required_gmail_count || 1)))}
+            requiredGmailCount={referralRulesConfig.required_approved_count}
+            referralRules={referralRulesConfig}
+            onChangeReferralRules={setReferralRulesConfig}
+            onSaveReferralRules={handleSaveReferralRules}
+            savingRules={savingReferralRules}
             onApproveReferral={handleApproveReferral}
             onExpireReferral={handleExpireReferral}
             actioningId={actioningId}
@@ -4625,21 +4853,42 @@ export default function Admin() {
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <p className="text-slate-500 font-bold">Last IP Address</p>
-                  {viewingUserDetails.last_ip ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(viewingUserDetails.last_ip);
-                        showToast(`IP copied: ${viewingUserDetails.last_ip}`, 'success');
-                      }}
-                      className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 font-mono font-bold text-[11px] mt-0.5"
-                    >
-                      <Globe className="w-3 h-3 text-cyan-400" />
-                      {viewingUserDetails.last_ip}
-                    </button>
-                  ) : (
-                    <p className="text-slate-500 font-semibold text-[11px] mt-0.5">Not recorded yet</p>
-                  )}
+                  {(() => {
+                    const modalPresence = getUserPresence(viewingUserDetails.last_seen_at, presenceNow);
+                    return (
+                      <div className="inline-flex items-center gap-2 mt-0.5">
+                        {viewingUserDetails.last_ip ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(viewingUserDetails.last_ip);
+                              showToast(`IP copied: ${viewingUserDetails.last_ip}`, 'success');
+                            }}
+                            className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 font-mono font-bold text-[11px]"
+                          >
+                            <Globe className="w-3 h-3 text-cyan-400" />
+                            {viewingUserDetails.last_ip}
+                          </button>
+                        ) : (
+                          <p className="text-slate-500 font-semibold text-[11px]">Not recorded yet</p>
+                        )}
+                        {modalPresence.status === 'online' && (
+                          <span
+                            title="অনলাইনে আছেন (Active now)"
+                            className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)] animate-pulse shrink-0"
+                          />
+                        )}
+                        {modalPresence.status === 'recent' && modalPresence.label && (
+                          <span
+                            title={`${modalPresence.label} আগে অফলাইন হয়েছেন`}
+                            className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-black leading-none tabular-nums shrink-0"
+                          >
+                            {modalPresence.label}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

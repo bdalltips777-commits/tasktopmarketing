@@ -112,7 +112,6 @@ export default function Refer() {
     fetchMyReferrals();
   }, [profile]);
 
-  const requiredGmailCount = Math.max(1, Math.floor(Number(settings?.referral_required_gmail_count || 1)));
   const referralLink = getUserReferralLink(profile, settings?.referral_domain);
 
   const handleCopy = async () => {
@@ -161,7 +160,7 @@ export default function Refer() {
              
              <h2 className="text-3xl font-black text-slate-900 dark:text-white mb-2">Invite Friends</h2>
              <p className="text-slate-600 dark:text-slate-400 font-bold text-xs sm:text-sm mb-6 leading-relaxed">
-               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং রেফারকৃত বন্ধুর জিমেইল (Gmail) কাজ এপ্রুভ হলেই লাভ করুন <span className="text-indigo-600 dark:text-indigo-400 font-extrabold">৳{settings?.referral_bonus || '0.00'}</span> বোনাস!
+               আপনার রেফারেল লিংকটি বন্ধুদের সাথে শেয়ার করুন এবং রেফার বোনাস জিতুন....
              </p>
              
              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl p-4 flex gap-2 items-center">
@@ -246,7 +245,6 @@ export default function Refer() {
                           </span>
                         ) : isPending ? (
                           <span
-                            title={`${requiredGmailCount}টি জিমেইল কাজ এপ্রুভ হওয়ার জন্য অপেক্ষমান`}
                             className="text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20"
                           >
                             অপেক্ষমান (Pending)

@@ -1,6 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { Users, CheckCircle2, XCircle, Loader2, Search, ShieldCheck, Mail, Send, Clock, RefreshCw } from 'lucide-react';
+import {
+  Users,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Search,
+  ShieldCheck,
+  Send,
+  Clock,
+  RefreshCw,
+  Sliders,
+  Save,
+  Zap,
+  ShieldOff,
+} from 'lucide-react';
 import { formatDateTime } from '../lib/dateUtils';
+import {
+  ReferralRulesConfig,
+  ReferralTaskType,
+  DEFAULT_REFERRAL_RULES_CONFIG,
+  REFERRAL_TASK_OPTIONS,
+} from '../lib/referralRulesConfig';
 
 export interface ReferralAdminRow {
   id: string;
@@ -19,6 +39,8 @@ export interface ReferralAdminRow {
   referred_tg_id?: string | null;
   referred_auth_provider?: string;
   gmail_approved_count: number;
+  qualifying_approved_count?: number;
+  qualifying_rejected_count?: number;
 }
 
 export type NormalizedReferralCategory = 'Pending' | 'Active' | 'Expired';
@@ -34,16 +56,29 @@ interface ReferralsAdminPanelProps {
   referrals: ReferralAdminRow[];
   defaultBonus: number;
   requiredGmailCount?: number;
+  referralRules?: ReferralRulesConfig;
+  onChangeReferralRules?: (cfg: ReferralRulesConfig) => void;
+  onSaveReferralRules?: (cfg: ReferralRulesConfig) => Promise<void>;
+  savingRules?: boolean;
   onApproveReferral: (ref: ReferralAdminRow) => Promise<void>;
   onExpireReferral: (ref: ReferralAdminRow) => Promise<void>;
   actioningId: string | null;
   onRefresh?: () => Promise<void> | void;
 }
 
+function getTaskShortLabels(tasks: ReferralTaskType[]): string {
+  const labelMap = new Map(REFERRAL_TASK_OPTIONS.map((o) => [o.key, o.shortLabel]));
+  return tasks.map((t) => labelMap.get(t) || t).join(', ');
+}
+
 export default function ReferralsAdminPanel({
   referrals,
   defaultBonus,
   requiredGmailCount = 1,
+  referralRules = DEFAULT_REFERRAL_RULES_CONFIG,
+  onChangeReferralRules,
+  onSaveReferralRules,
+  savingRules = false,
   onApproveReferral,
   onExpireReferral,
   actioningId,
@@ -95,8 +130,248 @@ export default function ReferralsAdminPanel({
     }
   };
 
+  const toggleActivationTask = (task: ReferralTaskType) => {
+    if (!onChangeReferralRules) return;
+    const exists = referralRules.allowed_activation_tasks.includes(task);
+    if (exists && referralRules.allowed_activation_tasks.length <= 1) return;
+    const nextTasks = exists
+      ? referralRules.allowed_activation_tasks.filter((t) => t !== task)
+      : [...referralRules.allowed_activation_tasks, task];
+    onChangeReferralRules({
+      ...referralRules,
+      allowed_activation_tasks: nextTasks,
+      gmail_only: nextTasks.length === 1 && nextTasks[0] === 'gmail',
+    });
+  };
+
+  const toggleExpireTask = (task: ReferralTaskType) => {
+    if (!onChangeReferralRules) return;
+    const exists = referralRules.allowed_expire_tasks.includes(task);
+    if (exists && referralRules.allowed_expire_tasks.length <= 1) return;
+    const nextTasks = exists
+      ? referralRules.allowed_expire_tasks.filter((t) => t !== task)
+      : [...referralRules.allowed_expire_tasks, task];
+    onChangeReferralRules({
+      ...referralRules,
+      allowed_expire_tasks: nextTasks,
+    });
+  };
+
+  const activationLabelSummary = referralRules.activation_condition_enabled
+    ? `${referralRules.required_approved_count}টি (${getTaskShortLabels(referralRules.allowed_activation_tasks)})`
+    : 'Auto Active';
+
+  const activeRequiredCount = Math.max(
+    1,
+    Number(referralRules.required_approved_count || requiredGmailCount || 1)
+  );
+
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      {/* Dynamic Referral Rules Control Card */}
+      {onChangeReferralRules && onSaveReferralRules && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <Sliders className="w-5 h-5 text-indigo-400" />
+                Referral Rules Control (রেফার শর্ত নিয়ন্ত্রণ)
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                কয়টি ও কোন কোন কাজ সফল হলে রেফার এক্টিভ হবে এবং কয়টি রিজেক্ট হলে এক্সপায়ার হবে তা এখান থেকে নিয়ন্ত্রণ করুন।
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingRules}
+              onClick={() => void onSaveReferralRules(referralRules)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black transition shadow-lg shadow-indigo-500/20 disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              {savingRules ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              {savingRules ? 'সেভ হচ্ছে...' : 'রুলস সেভ করুন'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Activation Condition Card */}
+            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-emerald-400 flex items-center gap-1.5">
+                    <Zap className="w-4 h-4" />
+                    এক্টিভ শর্ত (Activation Rule)
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {referralRules.activation_condition_enabled
+                      ? 'নির্বাচিত কাজগুলোর নির্ধারিত সংখ্যা অ্যাপ্রুভ হলেই পেন্ডিং রেফার এক্টিভ হবে।'
+                      : 'শর্ত বন্ধ — নতুন ইউজার জয়েন করলেই রেফার অটো এক্টিভ ও বোনাস যোগ হবে!'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeReferralRules({
+                      ...referralRules,
+                      activation_condition_enabled: !referralRules.activation_condition_enabled,
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition cursor-pointer shrink-0 ${
+                    referralRules.activation_condition_enabled
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  {referralRules.activation_condition_enabled ? 'শর্ত চালু (ON)' : 'Auto Active (OFF)'}
+                </button>
+              </div>
+
+              <div
+                className={`space-y-4 transition ${
+                  referralRules.activation_condition_enabled ? '' : 'opacity-45 pointer-events-none'
+                }`}
+              >
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
+                    কয়টি কাজ সফল (Approved) হলে রেফার এক্টিভ হবে?
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={referralRules.required_approved_count}
+                    onChange={(e) => {
+                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                      onChangeReferralRules({
+                        ...referralRules,
+                        required_approved_count: val,
+                        required_gmail_count: val,
+                      });
+                    }}
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-2">
+                    কোন কোন কাজ সফল হলে গণনা হবে?
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {REFERRAL_TASK_OPTIONS.map((opt) => {
+                      const selected = referralRules.allowed_activation_tasks.includes(opt.key);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleActivationTask(opt.key)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            selected
+                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          }`}
+                        >
+                          {selected ? '✓ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Expiration Condition Card */}
+            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-rose-400 flex items-center gap-1.5">
+                    <ShieldOff className="w-4 h-4" />
+                    এক্সপায়ার শর্ত (Expiration Rule)
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {referralRules.expire_condition_enabled
+                      ? 'নির্বাচিত কাজগুলোর নির্ধারিত সংখ্যা রিজেক্ট হলে পেন্ডিং রেফার অটো এক্সপায়ার হবে।'
+                      : 'শর্ত বন্ধ — কাজ রিজেক্ট হলেও কোনো রেফার অটো এক্সপায়ার হবে না।'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeReferralRules({
+                      ...referralRules,
+                      expire_condition_enabled: !referralRules.expire_condition_enabled,
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition cursor-pointer shrink-0 ${
+                    referralRules.expire_condition_enabled
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {referralRules.expire_condition_enabled ? 'শর্ত চালু (ON)' : 'এক্সপায়ার বন্ধ (OFF)'}
+                </button>
+              </div>
+
+              <div
+                className={`space-y-4 transition ${
+                  referralRules.expire_condition_enabled ? '' : 'opacity-45 pointer-events-none'
+                }`}
+              >
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
+                    কয়টি কাজ রিজেক্ট (Rejected) হলে রেফার এক্সপায়ার হবে?
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={referralRules.max_rejected_count}
+                    onChange={(e) => {
+                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                      onChangeReferralRules({
+                        ...referralRules,
+                        max_rejected_count: val,
+                      });
+                    }}
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-2">
+                    কোন কোন কাজ রিজেক্ট হলে এক্সপায়ার গণনা হবে?
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {REFERRAL_TASK_OPTIONS.map((opt) => {
+                      const selected = referralRules.allowed_expire_tasks.includes(opt.key);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleExpireTask(opt.key)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            selected
+                              ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          }`}
+                        >
+                          {selected ? '✓ ' : ''}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Referral List Card */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-5 mb-5">
           <div>
@@ -105,7 +380,14 @@ export default function ReferralsAdminPanel({
               Referral Verification &amp; Approval
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              নতুন ইউজার অন্তত <span className="text-emerald-300 font-bold">{requiredGmailCount}টি জিমেইল (Gmail)</span> কাজ এপ্রুভ করালে রেফার অটো-এক্টিভ হবে (FB, IG, Micro বা Daily জবে রেফার এক্টিভ হবে না)। অথবা আপনি এখান থেকে সরাসরি ভেরিফাই করে বোনাস (৳{defaultBonus.toFixed(2)}) অ্যাপ্রুভ / বাতিল করতে পারবেন।
+              এক্টিভ শর্ত: <span className="text-emerald-300 font-bold">{activationLabelSummary}</span> •{' '}
+              এক্সপায়ার শর্ত:{' '}
+              <span className="text-rose-300 font-bold">
+                {referralRules.expire_condition_enabled
+                  ? `${referralRules.max_rejected_count}টি রিজেক্ট (${getTaskShortLabels(referralRules.allowed_expire_tasks)})`
+                  : 'বন্ধ'}
+              </span>{' '}
+              • বোনাস: <span className="text-amber-300 font-bold">৳{defaultBonus.toFixed(2)}</span>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -184,6 +466,10 @@ export default function ReferralsAdminPanel({
               const rawStatusLower = String(ref.status || '').trim().toLowerCase();
               const cleanReferrerTg = ref.referrer_tg_username?.replace(/^@/, '').trim();
               const cleanReferredTg = ref.referred_tg_username?.replace(/^@/, '').trim();
+              const approvedCount = Number(
+                ref.qualifying_approved_count ?? ref.gmail_approved_count ?? 0
+              );
+              const rejectedCount = Number(ref.qualifying_rejected_count ?? 0);
 
               return (
                 <div
@@ -241,18 +527,34 @@ export default function ReferralsAdminPanel({
                         )}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                            ref.gmail_approved_count >= requiredGmailCount
-                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                              : ref.gmail_approved_count > 0
-                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                              : 'bg-slate-900 text-slate-400 border-slate-700'
-                          }`}
-                        >
-                          <Mail className="w-3 h-3" />
-                          Gmail Approved: {ref.gmail_approved_count} / {requiredGmailCount}
-                        </span>
+                        {referralRules.activation_condition_enabled && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                              approvedCount >= activeRequiredCount
+                                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                                : approvedCount > 0
+                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                : 'bg-slate-900 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            Approved ({getTaskShortLabels(referralRules.allowed_activation_tasks)}): {approvedCount} / {activeRequiredCount}
+                          </span>
+                        )}
+                        {referralRules.expire_condition_enabled && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                              rejectedCount >= referralRules.max_rejected_count
+                                ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                : rejectedCount > 0
+                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                : 'bg-slate-900 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            <XCircle className="w-3 h-3" />
+                            Rejected ({getTaskShortLabels(referralRules.allowed_expire_tasks)}): {rejectedCount} / {referralRules.max_rejected_count}
+                          </span>
+                        )}
                         <span className="text-[10px] text-slate-500">{formatDateTime(ref.created_at)}</span>
                       </div>
                     </div>
