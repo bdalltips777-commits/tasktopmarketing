@@ -136,23 +136,24 @@ export default function LuckySpin() {
         setSelectedTier((prev) => (nextEnabledTiers.includes(prev) ? prev : nextEnabledTiers[0]));
       }
 
-      if (user?.id) {
+      const activeUserId = profile?.id || user?.id;
+      if (activeUserId) {
         const { startISO, endISO } = getBdDayRangeISO();
         const [logsRes, cardsRes, freeCountRes] = await Promise.all([
           supabase
             .from('lucky_spin_logs')
             .select('*')
-            .eq('user_id', user.id)
+            .eq('user_id', activeUserId)
             .order('created_at', { ascending: false })
             .limit(15),
           supabase
             .from('lucky_spin_tickets')
             .select('tier, quantity')
-            .eq('user_id', user.id),
+            .eq('user_id', activeUserId),
           supabase
             .from('lucky_spin_logs')
             .select('id', { count: 'exact', head: true })
-            .eq('user_id', user.id)
+            .eq('user_id', activeUserId)
             .eq('is_free', true)
             .gte('created_at', startISO)
             .lt('created_at', endISO),
@@ -188,7 +189,7 @@ export default function LuckySpin() {
 
   useEffect(() => {
     loadData(true);
-  }, [user?.id]);
+  }, [profile?.id, user?.id]);
 
   const isFreeMode = config.mode === 'free';
   const enabledTiers = SPIN_TIER_ORDER.filter((tKey) => config.tiers[tKey]?.enabled !== false);
@@ -250,7 +251,8 @@ export default function LuckySpin() {
 
   const handleConfirmBuyCards = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!user?.id || buying || spinning) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId || buying || spinning) return;
     setModalError('');
 
     if (!isSpinAvailable || isFreeMode) {
@@ -275,7 +277,7 @@ export default function LuckySpin() {
     setBuying(true);
     try {
       const { data, error: rpcErr } = await supabase.rpc('buy_lucky_spin_tickets', {
-        p_user_id: user.id,
+        p_user_id: activeUserId,
         p_tier: effectiveSelectedTier,
         p_quantity: parsedBuyQty,
       });
@@ -316,7 +318,8 @@ export default function LuckySpin() {
   };
 
   const handleSpinButtonClick = async () => {
-    if (!user?.id || spinning || buying) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId || spinning || buying) return;
     setError('');
     setOutcome(null);
     setBuySuccessMsg('');
@@ -340,7 +343,7 @@ export default function LuckySpin() {
     setSpinning(true);
     try {
       const { data, error: rpcErr } = await supabase.rpc('play_lucky_spin', {
-        p_user_id: user.id,
+        p_user_id: activeUserId,
         p_tier: isFreeMode ? 'free' : effectiveSelectedTier,
         p_use_ticket: !isFreeMode,
       });

@@ -52,11 +52,12 @@ export default function Deposit() {
         setPaymentMethod('Nagad');
       }
 
-      if (user?.id) {
+      const activeUserId = profile?.id || user?.id;
+      if (activeUserId) {
         const { data: rows, error: histErr } = await supabase
           .from('deposits')
           .select('*')
-          .eq('user_id', user.id)
+          .eq('user_id', activeUserId)
           .order('created_at', { ascending: false })
           .limit(20);
 
@@ -73,7 +74,7 @@ export default function Deposit() {
 
   useEffect(() => {
     loadData(true);
-  }, [user?.id]);
+  }, [profile?.id, user?.id]);
 
   const activeCfg = settings[paymentMethod];
   const anyEnabled = settings.bKash.enabled || settings.Nagad.enabled;
@@ -87,7 +88,8 @@ export default function Deposit() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user?.id || submitting) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId || submitting) return;
     setError('');
     setSuccessMsg('');
 
@@ -123,7 +125,7 @@ export default function Deposit() {
     setSubmitting(true);
     try {
       const { error: insertErr } = await supabase.from('deposits').insert({
-        user_id: user.id,
+        user_id: activeUserId,
         payment_method: paymentMethod,
         amount: numAmount,
         sender_number: cleanSender,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send, Radio } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send, Radio, Headphones, TrendingUp } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
@@ -15,6 +15,7 @@ import VerificationFeeAdminPanel from '../components/VerificationFeeAdminPanel';
 import ReferralsAdminPanel, { normalizeReferralCategory } from '../components/ReferralsAdminPanel';
 import TelegramAdminPanel from '../components/TelegramAdminPanel';
 import MandatoryChannelsAdminPanel from '../components/MandatoryChannelsAdminPanel';
+import AdminUserHistoryModal, { UserModalTab } from '../components/AdminUserHistoryModal';
 import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
@@ -92,7 +93,8 @@ function resolveWithdrawMethodConfig(
 }
 
 export default function Admin() {
-  const { user, profile, isAdmin, logout } = useAuth();
+  const { user, profile, isAdmin, logout, enterSupportMode } = useAuth();
+  const [userModalInitialTab, setUserModalInitialTab] = useState<UserModalTab>('overview');
   const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules' | 'telegram' | 'mandatory_channels'>('settings');
   
   const [settings, setSettings] = useState<any>({
@@ -1983,7 +1985,7 @@ export default function Admin() {
     return map;
   }, [referralsList]);
 
-  const handleViewDetails = (usr: any) => {
+  const handleViewDetails = (usr: any, initialTab: UserModalTab = 'overview') => {
     const userSubmissions = submissions.filter(s => s.user_id === usr.id);
     const userWithdrawals = withdrawals.filter(w => w.user_id === usr.id);
     const refStats = referralCountsByUser[usr.id] || { active: 0, pending: 0, expired: 0, total: 0 };
@@ -2003,6 +2005,7 @@ export default function Admin() {
       .filter((w) => normalizeWithdrawalStatus(w.status) === 'Approved')
       .reduce((sum, w) => sum + Number(w.amount), 0);
 
+    setUserModalInitialTab(initialTab);
     setViewingUserDetails({
       ...usr,
       totalSubmissions,
@@ -2017,6 +2020,12 @@ export default function Admin() {
       totalReferrals: refStats.total,
       createdAt: usr.created_at
     });
+  };
+
+  const handleEnterSupportMode = async (usr: any) => {
+    if (!usr?.id) return;
+    setViewingUserDetails(null);
+    await enterSupportMode(usr);
   };
 
   const handleSaveBalance = async () => {
@@ -3748,7 +3757,27 @@ export default function Admin() {
                           </div>
                         </td>
                         <td className="p-4 text-right">
-                          <div className="flex items-center justify-end gap-2.5">
+                          <div className="flex items-center justify-end gap-2">
+                            {/* Support Mode Button */}
+                            <button
+                              type="button"
+                              onClick={() => handleEnterSupportMode(usr)}
+                              title="সাপোর্ট মোড (এই ইউজারের একাউন্টে প্রবেশ করুন)"
+                              className="p-2 bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 rounded-lg transition active:scale-95 border border-amber-500/30 cursor-pointer"
+                            >
+                              <Headphones className="w-4 h-4" />
+                            </button>
+
+                            {/* Earning & Withdraw History Quick Button */}
+                            <button
+                              type="button"
+                              onClick={() => handleViewDetails(usr, 'earnings')}
+                              title="Earning & Withdraw History"
+                              className="p-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 rounded-lg transition active:scale-95 border border-emerald-500/25 cursor-pointer"
+                            >
+                              <TrendingUp className="w-4 h-4" />
+                            </button>
+
                             {/* Edit Balance Button */}
                             <button
                               onClick={() => {
@@ -3763,7 +3792,7 @@ export default function Admin() {
 
                             {/* View Details Button */}
                             <button
-                              onClick={() => handleViewDetails(usr)}
+                              onClick={() => handleViewDetails(usr, 'overview')}
                               title="View Details"
                               className="p-2 bg-slate-800 hover:bg-slate-750 text-indigo-400 hover:text-indigo-300 rounded-lg transition active:scale-95 border border-slate-700/40"
                             >
@@ -4812,163 +4841,16 @@ export default function Admin() {
         </div>
       )}
 
-      {/* View User Details Modal */}
-      {viewingUserDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-indigo-500"></div>
-            
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <User className="w-5 h-5 text-indigo-400" />
-                User Profile Details
-              </h3>
-              <button onClick={() => setViewingUserDetails(null)} className="text-slate-400 hover:text-slate-200">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* User Bio Card */}
-            <div className="bg-slate-950/50 p-4 rounded-xl border border-slate-800 space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-indigo-400 font-bold text-base">
-                  {viewingUserDetails.full_name ? viewingUserDetails.full_name[0].toUpperCase() : <User className="w-5 h-5" />}
-                </div>
-                <div>
-                  <h4 className="font-extrabold text-slate-100">{viewingUserDetails.full_name || 'N/A'}</h4>
-                  <p className="text-xs text-slate-400 font-mono">{viewingUserDetails.email}</p>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 text-xs border-t border-slate-850/50">
-                <div>
-                  <p className="text-slate-500 font-bold">Role</p>
-                  <p className="text-slate-200 font-black uppercase text-[10px] mt-0.5">{viewingUserDetails.role || 'User'}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500 font-bold">Status</p>
-                  <p className={`font-black text-[10px] mt-0.5 ${viewingUserDetails.is_blocked ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    {viewingUserDetails.is_blocked ? 'Blocked' : 'Active'}
-                  </p>
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <p className="text-slate-500 font-bold">Last IP Address</p>
-                  {(() => {
-                    const modalPresence = getUserPresence(viewingUserDetails.last_seen_at, presenceNow);
-                    return (
-                      <div className="inline-flex items-center gap-2 mt-0.5">
-                        {viewingUserDetails.last_ip ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(viewingUserDetails.last_ip);
-                              showToast(`IP copied: ${viewingUserDetails.last_ip}`, 'success');
-                            }}
-                            className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 font-mono font-bold text-[11px]"
-                          >
-                            <Globe className="w-3 h-3 text-cyan-400" />
-                            {viewingUserDetails.last_ip}
-                          </button>
-                        ) : (
-                          <p className="text-slate-500 font-semibold text-[11px]">Not recorded yet</p>
-                        )}
-                        {modalPresence.status === 'online' && (
-                          <span
-                            title="অনলাইনে আছেন (Active now)"
-                            className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)] animate-pulse shrink-0"
-                          />
-                        )}
-                        {modalPresence.status === 'recent' && modalPresence.label && (
-                          <span
-                            title={`${modalPresence.label} আগে অফলাইন হয়েছেন`}
-                            className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-black leading-none tabular-nums shrink-0"
-                          >
-                            {modalPresence.label}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-            </div>
-
-            {/* Performance / System Stats */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-500">Activity Statistics</h4>
-              
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-slate-950/30 p-3.5 rounded-xl border border-slate-850/50">
-                  <p className="text-[10px] text-slate-500 font-bold">Registration Date</p>
-                  <p className="text-xs text-slate-300 font-extrabold mt-1">{formatDateTime(viewingUserDetails.createdAt)}</p>
-                </div>
-                <div className="bg-slate-950/30 p-3.5 rounded-xl border border-slate-850/50">
-                  <p className="text-[10px] text-slate-500 font-bold">Current Balance</p>
-                  <p className="text-sm text-emerald-400 font-black mt-1">৳{viewingUserDetails.wallet_balance}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-slate-950/30 p-3.5 rounded-xl border border-slate-850/50">
-                  <p className="text-[10px] text-slate-500 font-bold">Account Submissions</p>
-                  <p className="text-xs text-slate-300 font-extrabold mt-1">
-                    {viewingUserDetails.totalSubmissions} <span className="text-slate-500 font-medium">({viewingUserDetails.approvedSubmissions} approved)</span>
-                  </p>
-                </div>
-                <div className="bg-slate-950/30 p-3.5 rounded-xl border border-slate-850/50">
-                  <p className="text-[10px] text-slate-500 font-bold">Total Withdrawals</p>
-                  <p className="text-xs text-slate-300 font-extrabold mt-1">
-                    {viewingUserDetails.totalWithdrawals} <span className="text-slate-500 font-medium">({viewingUserDetails.approvedWithdrawals} paid)</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
-                  <span className="text-xs font-bold text-slate-400">Success Rate</span>
-                  <span
-                    className={`text-sm font-black ${
-                      viewingUserDetails.successRate === null
-                        ? 'text-slate-400'
-                        : viewingUserDetails.successRate >= autoBanConfig.min_success_rate
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
-                    }`}
-                  >
-                    {viewingUserDetails.successRate !== null
-                      ? `${viewingUserDetails.successRate}%`
-                      : 'N/A'}
-                  </span>
-                </div>
-                <div className="bg-indigo-500/5 p-3.5 rounded-xl border border-indigo-500/10 flex justify-between items-center">
-                  <span className="text-xs font-bold text-slate-400">Total Paid</span>
-                  <span className="text-sm font-black text-indigo-400">৳{viewingUserDetails.totalWithdrawnAmount}</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-emerald-500/10 p-3.5 rounded-xl border border-emerald-500/20 flex justify-between items-center">
-                  <span className="text-xs font-bold text-emerald-300">Active Referrals</span>
-                  <span className="text-sm font-black text-emerald-400">{viewingUserDetails.activeReferrals || 0}</span>
-                </div>
-                <div className="bg-amber-500/10 p-3.5 rounded-xl border border-amber-500/20 flex justify-between items-center">
-                  <span className="text-xs font-bold text-amber-300">Pending Referrals</span>
-                  <span className="text-sm font-black text-amber-400">{viewingUserDetails.pendingReferrals || 0}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                onClick={() => setViewingUserDetails(null)}
-                className="w-full bg-slate-800 hover:bg-slate-750 text-slate-200 py-3 rounded-xl text-xs font-black transition active:scale-[0.98]"
-              >
-                Close Details
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* View User Details + Earning & Withdraw History Modal */}
+      <AdminUserHistoryModal
+        user={viewingUserDetails}
+        initialTab={userModalInitialTab}
+        presenceNow={presenceNow}
+        minSuccessRate={autoBanConfig.min_success_rate}
+        onClose={() => setViewingUserDetails(null)}
+        onEnterSupportMode={handleEnterSupportMode}
+        onCopy={(_text, label) => showToast(label, 'success')}
+      />
 
       {/* Generated Sheet Modal (Make Sheet / Copy Sheet / Google Sheets) */}
       {showSheetModal && (() => {

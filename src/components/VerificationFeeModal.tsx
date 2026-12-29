@@ -84,7 +84,8 @@ export default function VerificationFeeModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user?.id || submitting) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId || submitting) return;
     setError('');
     setSuccessMsg('');
 
@@ -118,7 +119,7 @@ export default function VerificationFeeModal({
     setSubmitting(true);
     try {
       const { error: insertErr } = await supabase.from('verification_fees').insert({
-        user_id: user.id,
+        user_id: activeUserId,
         payment_method: method,
         amount: feeAmount,
         sender_number: cleanSender,

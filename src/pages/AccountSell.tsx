@@ -6,6 +6,12 @@ import { supabase } from '../lib/supabase';
 import { motion } from 'motion/react';
 import { sendTelegramMessage } from '../lib/telegram';
 import { fixCompletedGmailTypo, normalizeGmailAddress, isValidEmailFormat } from '../lib/emailUtils';
+import {
+  checkAccountSubmissionEligibility,
+  DUPLICATE_SUBMITTED_MESSAGE,
+  FINAL_CHANCE_NOTICE,
+  MAX_REJECTED_MESSAGE,
+} from '../lib/accountDedupe';
 
 export default function AccountSell() {
   const { type } = useParams();
@@ -28,6 +34,7 @@ export default function AccountSell() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [finalChanceNotice, setFinalChanceNotice] = useState('');
   const [error, setError] = useState('');
   const [gmailAutoFixed, setGmailAutoFixed] = useState(false);
   const [formData, setFormData] = useState({
@@ -87,33 +94,48 @@ export default function AccountSell() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !profile) return;
-    setSubmitting(false);
     setSubmitting(true);
     setError('');
+    setFinalChanceNotice('');
 
     try {
       let submissionType: 'gmail' | 'facebook' | 'instagram' = 'gmail';
       let price = Number(settings?.gmail_price || 0);
       let credentials: any = {};
+      let rawIdentifier = '';
 
       if (isFb) {
         submissionType = 'facebook';
         price = Number(settings?.fb_price || 0);
+        const cleanedFbUid = formData.fbUid.trim();
+        if (!cleanedFbUid) {
+          setError('দয়া করে সঠিক Facebook User ID লিখুন।');
+          setSubmitting(false);
+          return;
+        }
+        rawIdentifier = cleanedFbUid;
         credentials = {
-          fbUid: formData.fbUid,
-          identifier: formData.fbUid,
+          fbUid: cleanedFbUid,
+          identifier: cleanedFbUid,
           password: formData.fbPassword,
           cookies: formData.fb2FA,
-          profileLink: `https://facebook.com/profile.php?id=${formData.fbUid}`
+          profileLink: `https://facebook.com/profile.php?id=${cleanedFbUid}`
         };
       } else if (isIg) {
         submissionType = 'instagram';
         price = Number(settings?.ig_price || 0);
+        const cleanedIgUsername = formData.igUsername.trim().replace(/^@+/, '');
+        if (!cleanedIgUsername) {
+          setError('দয়া করে সঠিক Instagram Username লিখুন।');
+          setSubmitting(false);
+          return;
+        }
+        rawIdentifier = cleanedIgUsername;
         credentials = {
-          identifier: formData.igUsername,
+          identifier: cleanedIgUsername,
           password: formData.igPassword,
           twoFAKey: formData.ig2FA,
-          profileLink: `https://instagram.com/${formData.igUsername}`
+          profileLink: `https://instagram.com/${cleanedIgUsername}`
         };
       } else {
         const correctedGmail = normalizeGmailAddress(formData.gmailAccount);
@@ -125,11 +147,27 @@ export default function AccountSell() {
         if (correctedGmail !== formData.gmailAccount) {
           setFormData(prev => ({ ...prev, gmailAccount: correctedGmail }));
         }
+        rawIdentifier = correctedGmail;
         credentials = {
           email: correctedGmail,
           password: formData.gmailPassword,
           recoveryEmail: 'Not provided'
         };
+      }
+
+      // Enforce resubmit rule:
+      // - Approved or Pending -> NEVER allowed ("আপনি ইতিমধ্যে এই কাজটি সাবমিট করেছেন")
+      // - Rejected 1 time -> 1 more retry allowed (second & final chance)
+      // - Rejected 2+ times -> Blocked permanently
+      const eligibility = await checkAccountSubmissionEligibility(submissionType, rawIdentifier, profile.id);
+      if (!eligibility.allowed) {
+        setError(
+          eligibility.reason === 'max_rejected'
+            ? (eligibility.message || MAX_REJECTED_MESSAGE)
+            : (eligibility.message || DUPLICATE_SUBMITTED_MESSAGE)
+        );
+        setSubmitting(false);
+        return;
       }
 
       const payload = {
@@ -145,15 +183,26 @@ export default function AccountSell() {
         .insert(payload);
 
       if (insertError) {
+        const errMsg = String(insertError.message || '');
+        if (errMsg.includes(DUPLICATE_SUBMITTED_MESSAGE)) {
+          setError(DUPLICATE_SUBMITTED_MESSAGE);
+          setSubmitting(false);
+          return;
+        }
+        if (errMsg.includes('২ বার রিজেক্ট')) {
+          setError(MAX_REJECTED_MESSAGE);
+          setSubmitting(false);
+          return;
+        }
         throw new Error(insertError.message);
       }
 
-      let details = '';
-      if (isFb) details = formData.fbUid || formData.fbEmailPhone;
-      else if (isIg) details = formData.igUsername;
-      else details = credentials.email || formData.gmailAccount;
-      
-      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> ${submissionType.toUpperCase()} Account\n👤 <b>User:</b> ${user.email}\n📝 <b>Details:</b> ${details}\n💰 <b>Price:</b> ৳${price}`;
+      if (eligibility.reason === 'resubmit_allowed') {
+        setFinalChanceNotice(eligibility.message || FINAL_CHANCE_NOTICE);
+      }
+
+      const details = rawIdentifier;
+      const message = `🚨 <b>New Work Submitted!</b>\n📂 <b>Category:</b> ${submissionType.toUpperCase()} Account\n👤 <b>User:</b> ${user.email}\n📝 <b>Details:</b> ${details}\n💰 <b>Price:</b> ৳${price}${eligibility.reason === 'resubmit_allowed' ? '\n⚠️ <b>Note:</b> Resubmitted (2nd & Final Attempt)' : ''}`;
       sendTelegramMessage(message, 'work_account_sell');
 
       setSuccess(true);
@@ -196,9 +245,14 @@ export default function AccountSell() {
           <CheckCircle2 className="w-10 h-10" />
         </div>
         <h2 className="text-2xl font-black mb-2">সফলভাবে সাবমিট হয়েছে!</h2>
-        <p className="text-slate-600 dark:text-slate-400 text-sm max-w-sm mb-8">
+        <p className="text-slate-600 dark:text-slate-400 text-sm max-w-sm mb-4">
           আপনার তথ্যটি আমাদের অ্যাডমিন প্যানেলে জমা দেওয়া হয়েছে। এডমিন ভেরিফাই করার পর আপনার ব্যালেন্সে টাকা যুক্ত করে দেওয়া হবে।
         </p>
+        {finalChanceNotice && (
+          <div className="mb-6 max-w-sm w-full px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-400/40 text-amber-800 dark:text-amber-300 text-xs font-bold">
+            {finalChanceNotice}
+          </div>
+        )}
         <Link to="/" className="w-full max-w-xs flex justify-center py-4 rounded-2xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-lg">
           ড্যাশবোর্ডে ফিরে যান (Back to Dashboard)
         </Link>
@@ -301,7 +355,10 @@ export default function AccountSell() {
                         type="text" 
                         required 
                         value={formData.fbUid} 
-                        onChange={e => setFormData({...formData, fbUid: e.target.value})}
+                        onChange={e => {
+                          if (error) setError('');
+                          setFormData({...formData, fbUid: e.target.value});
+                        }}
                         placeholder="Facebook user ID"
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
@@ -339,7 +396,10 @@ export default function AccountSell() {
                         type="text" 
                         required 
                         value={formData.igUsername} 
-                        onChange={e => setFormData({...formData, igUsername: e.target.value})}
+                        onChange={e => {
+                          if (error) setError('');
+                          setFormData({...formData, igUsername: e.target.value});
+                        }}
                         placeholder="Instagram user ID"
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl px-5 py-4 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 outline-none transition-all shadow-inner" 
                       />
@@ -382,6 +442,7 @@ export default function AccountSell() {
                         required 
                         value={formData.gmailAccount} 
                         onChange={e => {
+                          if (error) setError('');
                           const raw = e.target.value;
                           const fixed = fixCompletedGmailTypo(raw);
                           setGmailAutoFixed(fixed !== raw.trim());

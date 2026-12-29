@@ -19,6 +19,7 @@ import DailyTarget from './pages/DailyTarget';
 import Deposit from './pages/Deposit';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import MandatoryJoinModal from './components/MandatoryJoinModal';
+import SupportModeBanner from './components/SupportModeBanner';
 import { ThemeProvider } from './context/ThemeContext';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
@@ -26,7 +27,7 @@ import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 const Admin = React.lazy(() => import('./pages/Admin'));
 
 function HomeGate() {
-  const { user, profile, isAdmin, isTelegramMiniApp, panelMode, loading, authError, retryTelegramAuth } = useAuth();
+  const { user, profile, isAdmin, isSupportMode, isTelegramMiniApp, panelMode, loading, authError, retryTelegramAuth } = useAuth();
 
   if (loading || (user && !profile && !authError)) {
     return (
@@ -73,7 +74,7 @@ function HomeGate() {
     return <Landing />;
   }
 
-  if (isAdmin && panelMode === 'admin') {
+  if (isAdmin && !isSupportMode && panelMode === 'admin') {
     return (
       <React.Suspense
         fallback={
@@ -95,6 +96,7 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
+          <SupportModeBanner />
           <Routes>
             <Route path="/" element={<HomeGate />} />
             <Route path="/welcome" element={<Landing />} />

@@ -110,10 +110,11 @@ export default function Withdraw() {
         setWithdrawSettings(cfg);
         setVerificationConfig(verifyCfg);
 
-        if (user?.id) {
+        const activeUserId = profile?.id || user?.id;
+        if (activeUserId) {
           const [, refCounts] = await Promise.all([
-            fetchLatestVerificationRequest(user.id),
-            fetchUserHistoricalReferralCount(user.id, cfg.referral_requirement?.count_mode || 'active'),
+            fetchLatestVerificationRequest(activeUserId),
+            fetchUserHistoricalReferralCount(activeUserId, cfg.referral_requirement?.count_mode || 'active'),
           ]);
           setReferralStats(refCounts);
         }
@@ -139,7 +140,7 @@ export default function Withdraw() {
       }
     };
     initSettings();
-  }, [user?.id, profile?.isVerified]);
+  }, [profile?.id, user?.id, profile?.isVerified]);
 
   // Ensure amount stays valid whenever paymentMethod or settings change
   useEffect(() => {
@@ -209,10 +210,11 @@ export default function Withdraw() {
         throw new Error('আপনার পর্যাপ্ত ব্যালেন্স নেই!');
       }
 
+      const activeUserId = profile.id || user.id;
       const { data: liveBalProfile } = await supabase
         .from('profiles')
         .select('wallet_balance, is_verified')
-        .eq('id', user.id)
+        .eq('id', activeUserId)
         .single();
 
       if (liveBalProfile && Number(liveBalProfile.wallet_balance || 0) < withdrawAmount) {
@@ -229,7 +231,7 @@ export default function Withdraw() {
       }
 
       if (latestVerifyCfg.enabled && latestVerifyCfg.amount > 0 && !isUserVerified) {
-        await fetchLatestVerificationRequest(user.id);
+        await fetchLatestVerificationRequest(activeUserId);
         setShowVerifyModal(true);
         setLoading(false);
         return;
@@ -237,7 +239,7 @@ export default function Withdraw() {
 
       // 4. Check Admin Active Referral Requirement (Pending referrals NEVER count as Active)
       const counts = await fetchUserHistoricalReferralCount(
-        user.id,
+        activeUserId,
         latestSettings.referral_requirement?.count_mode || 'active'
       );
       setReferralStats(counts);
@@ -256,7 +258,7 @@ export default function Withdraw() {
 
       // 5. Bulletproof Atomic Withdrawal via Supabase RPC (NEVER deduct wallet_balance from client)
       const { data: rpcData, error: rpcError } = await supabase.rpc('request_withdrawal_safe', {
-        p_user_id: user.id,
+        p_user_id: activeUserId,
         p_amount: withdrawAmount,
         p_method: paymentMethod,
         p_account_number: cleanedAccountNumber,
@@ -590,18 +592,20 @@ export default function Withdraw() {
         profile={profile}
         latestRequest={latestVerifyRequest}
         onSubmitted={async () => {
-          if (user?.id) {
-            await fetchLatestVerificationRequest(user.id);
+          const activeUserId = profile?.id || user?.id;
+          if (activeUserId) {
+            await fetchLatestVerificationRequest(activeUserId);
           }
         }}
         onRefreshStatus={async () => {
           await refreshProfile();
-          if (user?.id) {
-            await fetchLatestVerificationRequest(user.id);
+          const activeUserId = profile?.id || user?.id;
+          if (activeUserId) {
+            await fetchLatestVerificationRequest(activeUserId);
             const { data: freshProf } = await supabase
               .from('profiles')
               .select('is_verified')
-              .eq('id', user.id)
+              .eq('id', activeUserId)
               .single();
             if (freshProf?.is_verified) {
               setShowVerifyModal(false);

@@ -14,6 +14,7 @@ import { PRESENCE_HEARTBEAT_INTERVAL_MS, sendPresenceHeartbeat } from '../lib/pr
 
 export type PanelMode = 'admin' | 'user';
 const PANEL_MODE_STORAGE_KEY = 'ttm_panel_mode';
+const SUPPORT_USER_STORAGE_KEY = 'ttm_support_user_id';
 
 export interface Profile {
   id: string;
@@ -37,10 +38,16 @@ export interface Profile {
 interface AuthContextType {
   user: any | null;
   profile: Profile | null;
+  realProfile: Profile | null;
+  supportTargetProfile: Profile | null;
+  isSupportMode: boolean;
+  isRealAdmin: boolean;
   isAdmin: boolean;
   isTelegramMiniApp: boolean;
   panelMode: PanelMode;
   switchPanelMode: (mode: PanelMode) => void;
+  enterSupportMode: (targetUserOrId: any) => Promise<void>;
+  exitSupportMode: () => void;
   loading: boolean;
   authError: string | null;
   signInWithEmail: (email: string, password: string) => Promise<any>;
@@ -54,6 +61,30 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 function generateReferralCode() {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+function mapProfileRow(profileRow: any): Profile {
+  const emailLower = String(profileRow?.email || '').toLowerCase();
+  const resolvedRole = isAdminEmail(emailLower) ? 'admin' : (profileRow?.role || 'user');
+  const isVerifiedAdmin = resolvedRole === 'admin';
+  return {
+    id: profileRow.id,
+    fullName: profileRow.full_name || '',
+    email: profileRow.email || '',
+    role: resolvedRole,
+    balance: Number(profileRow.wallet_balance || 0),
+    referralCode: profileRow.referral_code || '',
+    referredBy: profileRow.referred_by || null,
+    phoneNumber: profileRow.phone_number || '',
+    isBlocked: isVerifiedAdmin ? false : Boolean(profileRow.is_blocked),
+    isVerified: Boolean(profileRow.is_verified),
+    show_recovery_modal: isVerifiedAdmin ? false : Boolean(profileRow.show_recovery_modal),
+    lastIp: profileRow.last_ip || '',
+    lastSeenAt: profileRow.last_seen_at || null,
+    telegramId: profileRow.telegram_id || null,
+    telegramUsername: profileRow.telegram_username || null,
+    authProvider: profileRow.auth_provider || 'email',
+  };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallbackMessage = 'Request timed out'): Promise<T> {
@@ -137,6 +168,7 @@ async function queryProfileRowWithRetry(userId: string, maxAttempts = 2): Promis
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [supportTargetProfile, setSupportTargetProfile] = useState<Profile | null>(null);
   const [isTelegramMiniApp, setIsTelegramMiniApp] = useState<boolean>(() => isTelegramMiniAppEnv());
   const [panelMode, setPanelMode] = useState<PanelMode>('user');
   const [loading, setLoading] = useState(true);
@@ -145,8 +177,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const syncSeqRef = React.useRef(0);
   const profileRef = React.useRef<Profile | null>(null);
+  const supportTargetRef = React.useRef<Profile | null>(null);
   const manualSignInRef = React.useRef(false);
   const inFlightSyncRef = React.useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
+
+  const setSupportTargetState = (next: Profile | null) => {
+    supportTargetRef.current = next;
+    setSupportTargetProfile(next);
+  };
 
   const resolveInitialAdminPanelMode = (): PanelMode => {
     try {
@@ -166,8 +204,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!resolved || !isAdminRecord(resolved)) {
       setPanelMode('user');
+      setSupportTargetState(null);
       try {
         sessionStorage.removeItem(PANEL_MODE_STORAGE_KEY);
+        sessionStorage.removeItem(SUPPORT_USER_STORAGE_KEY);
       } catch {}
     } else if (!prev || !isAdminRecord(prev)) {
       setPanelMode(resolveInitialAdminPanelMode());
@@ -180,10 +220,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPanelMode('user');
       return;
     }
+    if (nextMode === 'admin' && supportTargetRef.current) {
+      setSupportTargetState(null);
+      try {
+        sessionStorage.removeItem(SUPPORT_USER_STORAGE_KEY);
+      } catch {}
+    }
     setPanelMode(nextMode);
     try {
       sessionStorage.setItem(PANEL_MODE_STORAGE_KEY, nextMode);
     } catch {}
+  };
+
+  const fetchTargetProfileById = async (targetUserId: string): Promise<Profile | null> => {
+    if (!targetUserId) return null;
+    try {
+      const { data, error } = await queryProfileRowWithRetry(targetUserId, 2);
+      if (error || !data || data.length === 0) return null;
+      return mapProfileRow(data[0]);
+    } catch {
+      return null;
+    }
+  };
+
+  const enterSupportMode = async (targetUserOrId: any): Promise<void> => {
+    // Strict security check: ONLY verified admin accounts may activate Support Mode
+    if (!isAdminRecord(profileRef.current)) {
+      return;
+    }
+
+    const targetId = typeof targetUserOrId === 'string' ? targetUserOrId : targetUserOrId?.id;
+    if (!targetId) return;
+
+    // Immediately hydrate with passed row if available for crisp UX, then refresh from DB
+    if (typeof targetUserOrId === 'object' && targetUserOrId?.id) {
+      setSupportTargetState(mapProfileRow(targetUserOrId));
+    }
+
+    const freshTarget = await fetchTargetProfileById(targetId);
+    if (freshTarget) {
+      setSupportTargetState(freshTarget);
+    } else if (typeof targetUserOrId !== 'object' || !targetUserOrId?.id) {
+      return;
+    }
+
+    try {
+      sessionStorage.setItem(SUPPORT_USER_STORAGE_KEY, targetId);
+      sessionStorage.setItem(PANEL_MODE_STORAGE_KEY, 'user');
+    } catch {}
+    setPanelMode('user');
+  };
+
+  const exitSupportMode = () => {
+    setSupportTargetState(null);
+    try {
+      sessionStorage.removeItem(SUPPORT_USER_STORAGE_KEY);
+      if (isAdminRecord(profileRef.current)) {
+        sessionStorage.setItem(PANEL_MODE_STORAGE_KEY, 'admin');
+      }
+    } catch {}
+    if (isAdminRecord(profileRef.current)) {
+      setPanelMode('admin');
+    }
   };
 
   const fetchProfileData = async (authUser: any): Promise<Profile | null> => {
@@ -369,11 +467,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (p && (!p.isBlocked || isAdminRecord(p))) {
           setUser(session.user);
           setProfileState(p);
+          if (isAdminRecord(p) && supportTargetRef.current?.id) {
+            const refreshedTarget = await fetchTargetProfileById(supportTargetRef.current.id);
+            if (refreshedTarget) {
+              setSupportTargetState(refreshedTarget);
+            }
+          }
         }
       } else {
         setAuthError(null);
         setUser(null);
         setProfileState(null);
+        setSupportTargetState(null);
       }
     } catch (e: any) {
       console.warn('Error refreshing profile:', e?.message || e);
@@ -417,6 +522,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAuthError(null);
           setUser(session.user);
           setProfileState(p);
+
+          // Re-hydrate Admin Support Mode target on reload for verified admins only
+          if (isAdminRecord(p)) {
+            let savedSupportId: string | null = null;
+            try {
+              savedSupportId = sessionStorage.getItem(SUPPORT_USER_STORAGE_KEY);
+            } catch {}
+            if (savedSupportId && savedSupportId !== p.id) {
+              fetchTargetProfileById(savedSupportId).then((targetProf) => {
+                if (mounted && targetProf && isAdminRecord(profileRef.current)) {
+                  setSupportTargetState(targetProf);
+                  setPanelMode('user');
+                }
+              }).catch(() => {});
+            }
+          }
 
           // Quietly sync active session IP once per browser session so Admin User list shows IP
           const sessionIpKey = `ttm_ip_synced_${session.user.id}`;
@@ -799,6 +920,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       sessionStorage.removeItem(PANEL_MODE_STORAGE_KEY);
+      sessionStorage.removeItem(SUPPORT_USER_STORAGE_KEY);
     } catch {}
     try {
       const { error } = await supabase.auth.signOut();
@@ -808,6 +930,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(null);
       setProfileState(null);
+      setSupportTargetState(null);
       setPanelMode('user');
       setShowLogoutModal(false);
     } finally {
@@ -815,8 +938,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const isAdmin = Boolean(user && profile && isAdminRecord(profile));
-  const effectivePanelMode: PanelMode = isAdmin ? panelMode : 'user';
+  const isRealAdmin = Boolean(user && profile && isAdminRecord(profile));
+  const isSupportMode = Boolean(isRealAdmin && supportTargetProfile);
+  const effectiveProfile = isSupportMode ? supportTargetProfile : profile;
+  const isAdmin = isRealAdmin;
+  const effectivePanelMode: PanelMode = isRealAdmin ? (isSupportMode ? 'user' : panelMode) : 'user';
 
   // Background presence heartbeat for Admin Panel online dot / recent activity (1h)
   useEffect(() => {
@@ -850,11 +976,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        profile,
+        profile: effectiveProfile,
+        realProfile: profile,
+        supportTargetProfile,
+        isSupportMode,
+        isRealAdmin,
         isAdmin,
         isTelegramMiniApp,
         panelMode: effectivePanelMode,
         switchPanelMode,
+        enterSupportMode,
+        exitSupportMode,
         loading,
         authError,
         signInWithEmail,

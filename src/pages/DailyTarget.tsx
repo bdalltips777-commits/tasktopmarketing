@@ -71,7 +71,8 @@ export default function DailyTarget() {
   }, []);
 
   const fetchData = async () => {
-    if (!user?.id) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId) return;
     setLoading(true);
     try {
       const { dateStr, startISO, endISO } = getBdDayRangeISO();
@@ -80,25 +81,25 @@ export default function DailyTarget() {
         supabase
           .from('submissions')
           .select('type, status')
-          .eq('user_id', user.id)
+          .eq('user_id', activeUserId)
           .gte('created_at', startISO)
           .lt('created_at', endISO),
         supabase
           .from('micro_job_submissions')
           .select('status')
-          .eq('user_id', user.id)
+          .eq('user_id', activeUserId)
           .gte('created_at', startISO)
           .lt('created_at', endISO),
         supabase
           .from('daily_job_submissions')
           .select('status')
-          .eq('user_id', user.id)
+          .eq('user_id', activeUserId)
           .gte('created_at', startISO)
           .lt('created_at', endISO),
         supabase
           .from('daily_target_claims')
           .select('*')
-          .eq('user_id', user.id)
+          .eq('user_id', activeUserId)
           .order('created_at', { ascending: false })
           .limit(20),
       ]);
@@ -173,16 +174,17 @@ export default function DailyTarget() {
 
   useEffect(() => {
     fetchData();
-  }, [user?.id]);
+  }, [profile?.id, user?.id]);
 
   const handleClaim = async (target: DailyTargetRule) => {
-    if (!user?.id || claimingId) return;
+    const activeUserId = profile?.id || user?.id;
+    if (!activeUserId || claimingId) return;
     setClaimingId(target.id);
     setFeedback(null);
 
     try {
       const { data, error } = await supabase.rpc('claim_daily_target_bonus', {
-        p_user_id: user.id,
+        p_user_id: activeUserId,
         p_target_id: target.id,
       });
 

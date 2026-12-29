@@ -39,7 +39,7 @@ export default function GiftCode() {
 
   React.useEffect(() => {
     fetchClaimHistory();
-  }, [profile]);
+  }, [profile?.id]);
 
   const handleRedeem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +51,7 @@ export default function GiftCode() {
       const cleanCode = code.trim().toUpperCase();
 
       const { data, error } = await supabase.rpc('claim_gift_code_safe', {
-        target_user_id: user.id,
+        target_user_id: profile.id,
         input_code: cleanCode
       });
 

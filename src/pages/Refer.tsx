@@ -24,9 +24,8 @@ export default function Refer() {
   const fetchMyReferrals = async () => {
     try {
       setLoading(true);
-      // বর্তমান ইউজারের আইডি বের করা
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const targetUserId = profile?.id || (await supabase.auth.getUser()).data.user?.id;
+      if (!targetUserId) return;
 
       // ডাটাবেস থেকে রেফারেল এবং ইউজারের নাম/ইমেইল একসাথে টানা (নিরাপদ উপায়ে)
       let rows: any[] = [];
@@ -44,7 +43,7 @@ export default function Refer() {
             auth_provider
           )
         `)
-        .eq('referrer_id', user.id)
+        .eq('referrer_id', targetUserId)
         .order('created_at', { ascending: false });
 
       if (!error && data) {
@@ -54,7 +53,7 @@ export default function Refer() {
         const { data: viewData, error: viewError } = await supabase
           .from('my_referrals_view')
           .select('referral_id, referrer_id, referred_user_id, referral_status, created_at, referred_name, referred_email')
-          .eq('referrer_id', user.id)
+          .eq('referrer_id', targetUserId)
           .order('created_at', { ascending: false });
 
         if (viewError) throw viewError;
