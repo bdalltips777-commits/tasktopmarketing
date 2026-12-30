@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send, Radio, Headphones, TrendingUp } from 'lucide-react';
+import { Settings, Check, X, Loader2, Copy, Shield, ShieldAlert, ShieldCheck, Layers, CreditCard, Image as ImageIcon, Calendar, Search, Edit2, Eye, User, Users, Gift, FileText, CheckCircle2, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw, Filter, Sliders, Globe, Target, Wallet, FileSpreadsheet, ExternalLink, Download, Save, Clock, ListChecks, LogOut, Send, Radio, Headphones, TrendingUp, Sun, Moon } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Navigate } from 'react-router-dom';
 import { formatDateTime } from '../lib/dateUtils';
@@ -20,9 +20,11 @@ import {
   WithdrawSettingsConfig,
   WithdrawMethodName,
   DEFAULT_WITHDRAW_SETTINGS,
+  DEFAULT_REFERRAL_REQUIREMENT,
   loadWithdrawSettings,
   saveWithdrawSettings,
   getFeeForAmount,
+  getReferralPeriodLabel,
 } from '../lib/withdrawConfig';
 import {
   DailyTargetRule,
@@ -94,6 +96,34 @@ function resolveWithdrawMethodConfig(
 
 export default function Admin() {
   const { user, profile, isAdmin, logout, enterSupportMode } = useAuth();
+  const [adminTheme, setAdminTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('admin_theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const isAdminDark = adminTheme === 'dark';
+  const toggleAdminTheme = () => setAdminTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', isAdminDark);
+    try {
+      localStorage.setItem('admin_theme', adminTheme);
+    } catch {}
+  }, [adminTheme, isAdminDark]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        const appTheme = localStorage.getItem('app_theme');
+        document.documentElement.classList.toggle('dark', appTheme !== 'light');
+      } catch {}
+    };
+  }, []);
+
   const [userModalInitialTab, setUserModalInitialTab] = useState<UserModalTab>('overview');
   const [activeTab, setActiveTab] = useState<'settings' | 'submissions' | 'withdrawals' | 'deposits' | 'verification_fee' | 'referrals' | 'users' | 'micro_jobs' | 'daily_jobs' | 'targets_spin' | 'gift_codes' | 'page_rules' | 'telegram' | 'mandatory_channels'>('settings');
   
@@ -2368,20 +2398,46 @@ export default function Admin() {
   const pendingReferralsCount = referralsList.filter(r => normalizeReferralCategory(r.status) === 'Pending').length;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans pb-20">
+    <div
+      data-admin-theme={adminTheme}
+      className="admin-theme-root min-h-screen bg-slate-950 text-slate-200 font-sans pb-20 transition-colors duration-200"
+    >
       {/* Header */}
-      <div className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
+      <div className="admin-header bg-slate-900 border-b border-slate-800 sticky top-0 z-40 transition-colors duration-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center gap-3">
               <img
                 src="/assets/aistudio/Screenshot_2026-11-14-07-47-39-96_40deb401b9ffe8e1df2f1cc5ba480b12_9ab8eee9.jpg"
                 alt="Task Top Marketing Logo"
-                className="w-9 h-9 rounded-xl object-cover border border-amber-400/30 shadow shrink-0"
+                className="w-9 h-9 rounded-xl object-cover border-2 border-indigo-400/50 shadow shrink-0"
               />
-              <h1 className="text-xl font-bold text-white tracking-tight">Admin Dashboard</h1>
+              <h1 className="admin-brand-title text-xl font-black text-white tracking-tight">Admin Dashboard</h1>
             </div>
             <div className="flex items-center gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={toggleAdminTheme}
+                aria-label={isAdminDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+                title={isAdminDark ? 'লাইট থিম চালু করুন' : 'ডার্ক থিম চালু করুন'}
+                className={`admin-theme-switch inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer shrink-0 ${
+                  isAdminDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
+                    : 'bg-slate-200 hover:bg-slate-300 text-indigo-800 border-indigo-300 shadow-sm'
+                }`}
+              >
+                {isAdminDark ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Light</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Dark</span>
+                  </>
+                )}
+              </button>
               <PanelModeSwitch variant="admin-header" />
               <button
                 type="button"
@@ -2397,54 +2453,54 @@ export default function Admin() {
         </div>
         
         {/* Tabs */}
-        <div className="flex overflow-x-auto border-t border-slate-800 scrollbar-hide">
-          <button onClick={() => setActiveTab('settings')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'settings' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Settings className="w-4 h-4" /> System Settings
+        <div className="admin-tabs flex overflow-x-auto border-t border-slate-800 scrollbar-hide">
+          <button onClick={() => setActiveTab('settings')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'settings' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/10' : 'border-transparent text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/5'}`}>
+            <Settings className="w-4 h-4 text-indigo-400" /> System Settings
           </button>
-          <button onClick={() => setActiveTab('submissions')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'submissions' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Layers className="w-4 h-4" /> System Submissions
-            {pendingSubmissionsCount > 0 && <span className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingSubmissionsCount}</span>}
+          <button onClick={() => setActiveTab('submissions')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'submissions' ? 'border-blue-500 text-blue-400 bg-blue-500/10' : 'border-transparent text-slate-400 hover:text-blue-400 hover:bg-blue-500/5'}`}>
+            <Layers className="w-4 h-4 text-blue-400" /> System Submissions
+            {pendingSubmissionsCount > 0 && <span className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{pendingSubmissionsCount}</span>}
           </button>
-          <button onClick={() => setActiveTab('withdrawals')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'withdrawals' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <CreditCard className="w-4 h-4" /> Withdrawal Requests
-            {pendingWithdrawalsCount > 0 && <span className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingWithdrawalsCount}</span>}
+          <button onClick={() => setActiveTab('withdrawals')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'withdrawals' ? 'border-rose-500 text-rose-400 bg-rose-500/10' : 'border-transparent text-slate-400 hover:text-rose-400 hover:bg-rose-500/5'}`}>
+            <CreditCard className="w-4 h-4 text-rose-400" /> Withdrawal Requests
+            {pendingWithdrawalsCount > 0 && <span className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{pendingWithdrawalsCount}</span>}
           </button>
-          <button onClick={() => setActiveTab('deposits')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'deposits' ? 'border-cyan-500 text-cyan-400 bg-cyan-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Wallet className="w-4 h-4" /> Deposits
-            {pendingDepositsCount > 0 && <span className="bg-cyan-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingDepositsCount}</span>}
+          <button onClick={() => setActiveTab('deposits')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'deposits' ? 'border-cyan-500 text-cyan-400 bg-cyan-500/10' : 'border-transparent text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/5'}`}>
+            <Wallet className="w-4 h-4 text-cyan-400" /> Deposits
+            {pendingDepositsCount > 0 && <span className="bg-cyan-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{pendingDepositsCount}</span>}
           </button>
-          <button onClick={() => setActiveTab('verification_fee')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'verification_fee' ? 'border-violet-500 text-violet-400 bg-violet-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <ShieldCheck className="w-4 h-4" /> Add Fee (এড ফি)
-            {pendingVerificationFeesCount > 0 && <span className="bg-violet-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingVerificationFeesCount}</span>}
+          <button onClick={() => setActiveTab('verification_fee')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'verification_fee' ? 'border-violet-500 text-violet-400 bg-violet-500/10' : 'border-transparent text-slate-400 hover:text-violet-400 hover:bg-violet-500/5'}`}>
+            <ShieldCheck className="w-4 h-4 text-violet-400" /> Add Fee (এড ফি)
+            {pendingVerificationFeesCount > 0 && <span className="bg-violet-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{pendingVerificationFeesCount}</span>}
           </button>
-          <button onClick={() => setActiveTab('referrals')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'referrals' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Users className="w-4 h-4" /> Referrals
-            {pendingReferralsCount > 0 && <span className="bg-emerald-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingReferralsCount}</span>}
+          <button onClick={() => setActiveTab('referrals')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'referrals' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10' : 'border-transparent text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/5'}`}>
+            <Users className="w-4 h-4 text-emerald-400" /> Referrals
+            {pendingReferralsCount > 0 && <span className="bg-emerald-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{pendingReferralsCount}</span>}
           </button>
-          <button onClick={() => setActiveTab('users')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'users' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Shield className="w-4 h-4" /> User Management
+          <button onClick={() => setActiveTab('users')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'users' ? 'border-teal-500 text-teal-400 bg-teal-500/10' : 'border-transparent text-slate-400 hover:text-teal-400 hover:bg-teal-500/5'}`}>
+            <Shield className="w-4 h-4 text-teal-400" /> User Management
           </button>
-          <button onClick={() => setActiveTab('micro_jobs')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'micro_jobs' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Check className="w-4 h-4" /> Micro Jobs
+          <button onClick={() => setActiveTab('micro_jobs')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'micro_jobs' ? 'border-fuchsia-500 text-fuchsia-400 bg-fuchsia-500/10' : 'border-transparent text-slate-400 hover:text-fuchsia-400 hover:bg-fuchsia-500/5'}`}>
+            <Check className="w-4 h-4 text-fuchsia-400" /> Micro Jobs
           </button>
           
-          <button onClick={() => setActiveTab('daily_jobs')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'daily_jobs' ? 'border-amber-500 text-amber-400 bg-amber-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Calendar className="w-4 h-4" /> Daily Jobs
+          <button onClick={() => setActiveTab('daily_jobs')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'daily_jobs' ? 'border-amber-500 text-amber-400 bg-amber-500/10' : 'border-transparent text-slate-400 hover:text-amber-400 hover:bg-amber-500/5'}`}>
+            <Calendar className="w-4 h-4 text-amber-400" /> Daily Jobs
           </button>
-          <button onClick={() => setActiveTab('targets_spin')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'targets_spin' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Target className="w-4 h-4" /> Targets & Spin
+          <button onClick={() => setActiveTab('targets_spin')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'targets_spin' ? 'border-orange-500 text-orange-400 bg-orange-500/10' : 'border-transparent text-slate-400 hover:text-orange-400 hover:bg-orange-500/5'}`}>
+            <Target className="w-4 h-4 text-orange-400" /> Targets & Spin
           </button>
-          <button onClick={() => setActiveTab('gift_codes')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'gift_codes' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Gift className="w-4 h-4" /> Gift Codes
+          <button onClick={() => setActiveTab('gift_codes')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'gift_codes' ? 'border-pink-500 text-pink-400 bg-pink-500/10' : 'border-transparent text-slate-400 hover:text-pink-400 hover:bg-pink-500/5'}`}>
+            <Gift className="w-4 h-4 text-pink-400" /> Gift Codes
           </button>
-          <button onClick={() => setActiveTab('page_rules')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'page_rules' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <FileText className="w-4 h-4" /> Page Rules
+          <button onClick={() => setActiveTab('page_rules')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'page_rules' ? 'border-indigo-500 text-indigo-400 bg-indigo-500/10' : 'border-transparent text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/5'}`}>
+            <FileText className="w-4 h-4 text-indigo-400" /> Page Rules
           </button>
-          <button onClick={() => setActiveTab('telegram')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'telegram' ? 'border-sky-500 text-sky-400 bg-sky-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Send className="w-4 h-4" /> Telegram Bot
+          <button onClick={() => setActiveTab('telegram')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'telegram' ? 'border-sky-500 text-sky-400 bg-sky-500/10' : 'border-transparent text-slate-400 hover:text-sky-400 hover:bg-sky-500/5'}`}>
+            <Send className="w-4 h-4 text-sky-400" /> Telegram Bot
           </button>
-          <button onClick={() => setActiveTab('mandatory_channels')} className={`flex-1 py-4 px-6 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'mandatory_channels' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-300 hover:bg-slate-800/50'}`}>
-            <Radio className="w-4 h-4" /> Mandatory Channels
+          <button onClick={() => setActiveTab('mandatory_channels')} className={`flex-1 py-3.5 px-5 text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition border-b-2 ${activeTab === 'mandatory_channels' ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10' : 'border-transparent text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/5'}`}>
+            <Radio className="w-4 h-4 text-emerald-400" /> Mandatory Channels
           </button>
         </div>
       </div>
@@ -3139,11 +3195,11 @@ export default function Admin() {
 
               {/* Quick Referral Requirement Card */}
               {(() => {
-                const refReq = withdrawSettings.referral_requirement || {
-                  enabled: false,
-                  required_count: 1,
-                  count_mode: 'active' as const,
+                const refReq = {
+                  ...DEFAULT_REFERRAL_REQUIREMENT,
+                  ...(withdrawSettings.referral_requirement || {}),
                 };
+                const periodLabel = getReferralPeriodLabel(refReq);
                 return (
                   <div
                     className={`flex items-center justify-between gap-3 p-4 rounded-2xl border transition ${
@@ -3169,7 +3225,7 @@ export default function Admin() {
                       </div>
                       <p className="text-[11px] text-slate-400 mt-1">
                         {refReq.enabled
-                          ? `প্রয়োজন: ${refReq.required_count} টি (${refReq.count_mode === 'active' ? 'সফল' : 'সব'} রেফার)`
+                          ? `প্রয়োজন: ${refReq.required_count} টি (${refReq.count_mode === 'active' ? 'সফল' : 'সব'}) • ${periodLabel}`
                           : 'রেফার ছাড়াই উইথড্র চালু'}
                       </p>
                     </div>

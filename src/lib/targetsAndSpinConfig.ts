@@ -7,6 +7,7 @@ export type DailyTargetTaskType =
   | 'microjob'
   | 'dailyjob'
   | 'all_jobs'
+  | 'referral'
   | 'any';
 
 export interface DailyTargetRule {
@@ -96,6 +97,12 @@ export const TASK_TYPE_META: Record<
     shortLabel: 'যেকোনো জব',
     route: '/daily-jobs',
     badgeClass: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
+  },
+  referral: {
+    label: 'রেফার (Active Referral)',
+    shortLabel: 'রেফার',
+    route: '/refer',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
   },
   any: {
     label: 'যেকোনো কাজ (All Approved Tasks)',

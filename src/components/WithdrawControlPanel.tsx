@@ -4,11 +4,13 @@ import {
   WithdrawMethodName,
   MethodWithdrawConfig,
   ReferralCountMode,
+  ReferralPeriodMode,
   DEFAULT_AMOUNTS,
   DEFAULT_FEE_MAP,
   DEFAULT_REFERRAL_REQUIREMENT,
   getFeeForAmount,
   isAmountAllowedForMethod,
+  getReferralPeriodLabel,
 } from '../lib/withdrawConfig';
 import {
   Plus,
@@ -22,6 +24,8 @@ import {
   Sliders,
   Trash2,
   Users,
+  Calendar,
+  RefreshCw,
 } from 'lucide-react';
 
 interface WithdrawControlPanelProps {
@@ -243,16 +247,55 @@ export default function WithdrawControlPanel({
 
       {/* Withdraw Referral Requirement Control */}
       {(() => {
-        const refReq = config.referral_requirement || DEFAULT_REFERRAL_REQUIREMENT;
+        const refReq = {
+          ...DEFAULT_REFERRAL_REQUIREMENT,
+          ...(config.referral_requirement || {}),
+        };
+        const periodLabel = getReferralPeriodLabel(refReq);
         const updateRefReq = (patch: Partial<typeof refReq>) => {
+          const next = {
+            ...refReq,
+            ...patch,
+          };
+          // Selecting 'per_withdraw' automatically turns on reset_on_withdraw
+          if (patch.period_mode === 'per_withdraw') {
+            next.reset_on_withdraw = true;
+          } else if (patch.period_mode && patch.reset_on_withdraw === undefined) {
+            next.reset_on_withdraw = refReq.period_mode === 'per_withdraw' ? false : refReq.reset_on_withdraw;
+          }
           onChange({
             ...config,
-            referral_requirement: {
-              ...refReq,
-              ...patch,
-            },
+            referral_requirement: next,
           });
         };
+
+        const periodOptions: { value: ReferralPeriodMode; label: string; desc: string }[] = [
+          {
+            value: 'lifetime',
+            label: 'লাইফটাইম (Lifetime)',
+            desc: 'শুরু থেকে সবসময়ের রেফার গণনা হবে',
+          },
+          {
+            value: 'per_withdraw',
+            label: 'প্রতি উইথড্রতে নতুন',
+            desc: 'শেষ উইথড্রের পর নতুন রেফার লাগবে',
+          },
+          {
+            value: 'last_7_days',
+            label: '১ সপ্তাহ (৭ দিন)',
+            desc: 'গত ৭ দিনের রেফার গণনা হবে',
+          },
+          {
+            value: 'last_30_days',
+            label: '১ মাস (৩০ দিন)',
+            desc: 'গত ৩০ দিনের রেফার গণনা হবে',
+          },
+          {
+            value: 'custom_days',
+            label: 'কাস্টম দিন',
+            desc: 'নিজের মতো দিন সংখ্যা সেট করুন',
+          },
+        ];
 
         return (
           <div
@@ -277,13 +320,17 @@ export default function WithdrawControlPanel({
                     }`}
                   >
                     {refReq.enabled
-                      ? `চালু (${refReq.required_count} টি রেফার)`
+                      ? `চালু • ${refReq.required_count} টি • ${periodLabel}`
                       : 'বন্ধ (রেফার ছাড়াই উইথড্র)'}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                  চালু থাকলে ইউজাররা মিনিমাম রেফার সংখ্যা পূরণ না করে উইথড্র করতে পারবে না। ইউজারের{' '}
-                  <span className="text-cyan-700 dark:text-cyan-300 font-bold">আগের সকল রেফারও স্বয়ংক্রিয়ভাবে কাউন্ট হবে</span>।
+                  এখান থেকে আপনি লাইফটাইম, ১ সপ্তাহ, ১ মাস, কাস্টম দিন অথবা{' '}
+                  <span className="text-cyan-700 dark:text-cyan-300 font-bold">
+                    প্রতি উইথড্রতে নতুন রেফার
+                  </span>{' '}
+                  শর্ত ও রেফার সংখ্যা নিয়ন্ত্রণ করতে পারবেন। পরিবর্তন শেষে উপরে{' '}
+                  <span className="font-bold">Save Withdraw Settings</span> চাপুন।
                 </p>
               </div>
 
@@ -363,7 +410,7 @@ export default function WithdrawControlPanel({
               {/* Count Mode Selection */}
               <div className="bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2">
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                  কোন রেফারগুলো গণনা হবে? (আগের সবসহ)
+                  কোন রেফারগুলো গণনা হবে?
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(
@@ -371,7 +418,7 @@ export default function WithdrawControlPanel({
                       {
                         value: 'active' as ReferralCountMode,
                         title: 'শুধু সফল (Active) রেফার',
-                        desc: 'যারা অন্তত ১টি কাজ সম্পন্ন করেছে',
+                        desc: 'যাদের কাজ এপ্রুভ হয়েছে',
                       },
                       {
                         value: 'all' as ReferralCountMode,
@@ -398,6 +445,110 @@ export default function WithdrawControlPanel({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+
+            {/* Period / Counting Window Mode */}
+            <div className="bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                <label className="text-xs font-black text-slate-800 dark:text-slate-200">
+                  রেফার গণনার সময়সীমা (Lifetime / সাপ্তাহিক / মাসিক / প্রতি উইথড্র)
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                {periodOptions.map((opt) => {
+                  const selected = refReq.period_mode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => updateRefReq({ period_mode: opt.value })}
+                      className={`text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                        selected
+                          ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-400 dark:border-cyan-500/50 text-slate-900 dark:text-white shadow-sm'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <p className="text-xs font-black">{opt.label}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">{opt.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom Days Input */}
+              {refReq.period_mode === 'custom_days' && (
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800/80">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">কত দিনের মধ্যে:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    step={1}
+                    value={refReq.custom_days}
+                    onChange={(e) =>
+                      updateRefReq({
+                        custom_days: Math.max(1, Math.min(3650, Math.floor(Number(e.target.value) || 1))),
+                      })
+                    }
+                    className="w-24 bg-slate-50 dark:bg-slate-900 border border-cyan-300 dark:border-cyan-500/40 rounded-lg px-3 py-1.5 text-center text-sm font-black text-cyan-700 dark:text-cyan-300 outline-none"
+                  />
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-400">দিন</span>
+                  <div className="flex flex-wrap gap-1.5 ml-1">
+                    {[3, 14, 15, 60, 90].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => updateRefReq({ custom_days: d })}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                          refReq.custom_days === d
+                            ? 'bg-cyan-50 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-300 dark:border-cyan-500/40'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        {d} দিন
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Reset on each withdraw toggle (usable with 7d, 30d, custom_days, or lifetime!) */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <RefreshCw
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      refReq.reset_on_withdraw || refReq.period_mode === 'per_withdraw'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-400'
+                    }`}
+                  />
+                  <div>
+                    <p className="text-xs font-black text-slate-800 dark:text-slate-200">
+                      প্রতি উইথড্রতে রেফার কাউন্ট রিসেট (Reset After Each Withdraw)
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      চালু থাকলে এক উইথড্র দেওয়ার পর পরের উইথড্রের জন্য আবার নতুন করে{' '}
+                      <span className="font-bold text-slate-700 dark:text-slate-300">
+                        {refReq.required_count} টি
+                      </span>{' '}
+                      রেফার লাগবে। (উইথড্র রিজেক্ট হলে আগের রেফার ঠিক থাকবে।)
+                    </p>
+                  </div>
+                </div>
+
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    disabled={refReq.period_mode === 'per_withdraw'}
+                    checked={refReq.reset_on_withdraw || refReq.period_mode === 'per_withdraw'}
+                    onChange={(e) => updateRefReq({ reset_on_withdraw: e.target.checked })}
+                  />
+                  <div className="w-11 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500 peer-disabled:opacity-70"></div>
+                </label>
               </div>
             </div>
           </div>

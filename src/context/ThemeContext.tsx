@@ -4,6 +4,7 @@ type ThemeMode = 'dark' | 'light';
 
 interface ThemeContextValue {
   theme: ThemeMode;
+  isDark: boolean;
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
 }
@@ -36,7 +37,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, isDark: theme === 'dark', setTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

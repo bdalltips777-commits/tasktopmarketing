@@ -279,6 +279,14 @@ BEGIN
           AND created_at < v_day_end;
 
         v_approved_count := v_micro_count + v_daily_count;
+    ELSIF v_task_type = 'referral' THEN
+        SELECT COUNT(DISTINCT referred_user_id) INTO v_approved_count
+        FROM public.referrals
+        WHERE referrer_id = p_user_id
+          AND referred_user_id IS NOT NULL
+          AND LOWER(TRIM(COALESCE(status, ''))) IN ('completed', 'approved', 'active')
+          AND COALESCE(updated_at, created_at) >= v_day_start
+          AND COALESCE(updated_at, created_at) < v_day_end;
     ELSE
         SELECT COUNT(*) INTO v_sub_count
         FROM public.submissions
@@ -308,7 +316,10 @@ BEGIN
     IF v_approved_count < v_req THEN
         RETURN json_build_object(
             'success', false,
-            'error', format('টার্গেট এখনো পূরণ হয়নি (%s/%s টি অ্যাপ্রুভ হয়েছে)।', v_approved_count, v_req)
+            'error', CASE
+                WHEN v_task_type = 'referral' THEN format('রেফার টার্গেট এখনো পূরণ হয়নি (%s/%s টি অ্যাক্টিভ হয়েছে)।', v_approved_count, v_req)
+                ELSE format('টার্গেট এখনো পূরণ হয়নি (%s/%s টি অ্যাপ্রুভ হয়েছে)।', v_approved_count, v_req)
+            END
         );
     END IF;
 

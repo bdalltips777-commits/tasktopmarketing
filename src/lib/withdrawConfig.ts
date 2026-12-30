@@ -11,11 +11,20 @@ export interface MethodWithdrawConfig {
 }
 
 export type ReferralCountMode = 'active' | 'all';
+export type ReferralPeriodMode =
+  | 'lifetime'
+  | 'per_withdraw'
+  | 'last_7_days'
+  | 'last_30_days'
+  | 'custom_days';
 
 export interface WithdrawReferralRequirement {
   enabled: boolean;
   required_count: number;
   count_mode: ReferralCountMode;
+  period_mode: ReferralPeriodMode;
+  custom_days: number;
+  reset_on_withdraw: boolean;
 }
 
 export interface WithdrawSettingsConfig {
@@ -30,6 +39,9 @@ export const DEFAULT_REFERRAL_REQUIREMENT: WithdrawReferralRequirement = {
   enabled: false,
   required_count: 1,
   count_mode: 'active',
+  period_mode: 'lifetime',
+  custom_days: 7,
+  reset_on_withdraw: false,
 };
 
 export const DEFAULT_AMOUNTS: number[] = [50, 100, 200, 300, 500, 1000, 2000];
@@ -70,17 +82,55 @@ export const DEFAULT_WITHDRAW_SETTINGS: WithdrawSettingsConfig = {
   referral_requirement: { ...DEFAULT_REFERRAL_REQUIREMENT },
 };
 
+const VALID_PERIOD_MODES: ReferralPeriodMode[] = [
+  'lifetime',
+  'per_withdraw',
+  'last_7_days',
+  'last_30_days',
+  'custom_days',
+];
+
 function normalizeReferralRequirement(raw: any): WithdrawReferralRequirement {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_REFERRAL_REQUIREMENT };
   }
   const parsedCount = Math.max(0, Math.floor(Number(raw.required_count ?? 1) || 0));
   const mode: ReferralCountMode = raw.count_mode === 'all' ? 'all' : 'active';
+  const rawPeriod = String(raw.period_mode || 'lifetime') as ReferralPeriodMode;
+  const periodMode: ReferralPeriodMode = VALID_PERIOD_MODES.includes(rawPeriod)
+    ? rawPeriod
+    : 'lifetime';
+  const customDays = Math.max(1, Math.min(3650, Math.floor(Number(raw.custom_days ?? 7) || 7)));
+  const resetOnWithdraw = Boolean(raw.reset_on_withdraw) || periodMode === 'per_withdraw';
+
   return {
     enabled: Boolean(raw.enabled),
     required_count: parsedCount,
     count_mode: mode,
+    period_mode: periodMode,
+    custom_days: customDays,
+    reset_on_withdraw: resetOnWithdraw,
   };
+}
+
+export function getReferralPeriodLabel(req?: Partial<WithdrawReferralRequirement> | null): string {
+  if (!req) return 'লাইফটাইম';
+  const period = req.period_mode || 'lifetime';
+  const customDays = Math.max(1, Math.floor(Number(req.custom_days || 7)));
+  const resetEach = Boolean(req.reset_on_withdraw) || period === 'per_withdraw';
+
+  if (period === 'per_withdraw') {
+    return 'প্রতি উইথড্রতে নতুন রেফার';
+  }
+  let base = 'লাইফটাইম';
+  if (period === 'last_7_days') base = 'গত ১ সপ্তাহ (৭ দিন)';
+  else if (period === 'last_30_days') base = 'গত ১ মাস (৩০ দিন)';
+  else if (period === 'custom_days') base = `গত ${customDays} দিন`;
+
+  if (resetEach) {
+    return `${base} + প্রতি উইথড্রতে রিসেট`;
+  }
+  return base;
 }
 
 function normalizeMethodConfig(raw: any, fallbackMin = 50): MethodWithdrawConfig {
@@ -165,27 +215,109 @@ export function getFeeForAmount(amount: number, config?: MethodWithdrawConfig): 
   return DEFAULT_FEE_MAP[amount] || 0;
 }
 
+export interface UserReferralCountResult {
+  totalCount: number;
+  activeCount: number;
+  pendingCount: number;
+  qualifyingCount: number;
+  lastWithdrawAt: string | null;
+  cutoffAt: string | null;
+}
+
 export async function fetchUserHistoricalReferralCount(
   userId: string,
-  _mode: ReferralCountMode = 'active'
-): Promise<{ totalCount: number; activeCount: number; pendingCount: number }> {
+  modeOrRequirement: ReferralCountMode | Partial<WithdrawReferralRequirement> = 'active'
+): Promise<UserReferralCountResult> {
   if (!userId) {
-    return { totalCount: 0, activeCount: 0, pendingCount: 0 };
+    return {
+      totalCount: 0,
+      activeCount: 0,
+      pendingCount: 0,
+      qualifyingCount: 0,
+      lastWithdrawAt: null,
+      cutoffAt: null,
+    };
   }
 
+  const req: WithdrawReferralRequirement =
+    typeof modeOrRequirement === 'string'
+      ? { ...DEFAULT_REFERRAL_REQUIREMENT, count_mode: modeOrRequirement }
+      : normalizeReferralRequirement(modeOrRequirement);
+
+  const countMode: ReferralCountMode = req.count_mode;
+  const periodMode: ReferralPeriodMode = req.period_mode;
+  const customDays = Math.max(1, Math.floor(Number(req.custom_days || 7)));
+  const resetOnWithdraw = Boolean(req.reset_on_withdraw) || periodMode === 'per_withdraw';
+
   try {
-    // Query ALL historical referrals (no leaderboard reset cutoff date)
+    // 1. Find latest non-rejected withdrawal timestamp if reset_on_withdraw is active
+    let lastWithdrawAt: string | null = null;
+    let lastWithdrawMs = 0;
+
+    if (resetOnWithdraw) {
+      try {
+        const { data: wRows, error: wErr } = await supabase
+          .from('withdrawals')
+          .select('status, created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(25);
+
+        if (!wErr && Array.isArray(wRows)) {
+          const latestValid = wRows.find((w: any) => {
+            const st = String(w?.status || '').trim().toLowerCase();
+            return !['rejected', 'cancelled', 'canceled', 'failed'].includes(st);
+          });
+          if (latestValid?.created_at) {
+            lastWithdrawAt = String(latestValid.created_at);
+            const parsedMs = new Date(lastWithdrawAt).getTime();
+            if (!isNaN(parsedMs)) {
+              lastWithdrawMs = parsedMs;
+            }
+          }
+        }
+      } catch {
+        // ignore if withdrawals query fails
+      }
+    }
+
+    // 2. Compute effective cutoff timestamp (most recent of time-window and last withdrawal)
+    let cutoffMs = 0;
+    const nowMs = Date.now();
+    if (periodMode === 'last_7_days') {
+      cutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+    } else if (periodMode === 'last_30_days') {
+      cutoffMs = nowMs - 30 * 24 * 60 * 60 * 1000;
+    } else if (periodMode === 'custom_days') {
+      cutoffMs = nowMs - customDays * 24 * 60 * 60 * 1000;
+    }
+
+    if (resetOnWithdraw && lastWithdrawMs > cutoffMs) {
+      cutoffMs = lastWithdrawMs;
+    }
+
+    const cutoffAt = cutoffMs > 0 ? new Date(cutoffMs).toISOString() : null;
+
+    // 3. Query referrals with timestamps
     const { data: refRows, error: refErr } = await supabase
       .from('referrals')
-      .select('referred_user_id, status')
+      .select('referred_user_id, status, created_at, updated_at')
       .eq('referrer_id', userId);
 
     const activeIds = new Set<string>();
     const pendingIds = new Set<string>();
     const expiredIds = new Set<string>();
 
+    const isWithinCutoff = (tsRaw: unknown): boolean => {
+      if (cutoffMs <= 0) return true;
+      if (!tsRaw) return false;
+      const t = new Date(String(tsRaw)).getTime();
+      if (isNaN(t)) return false;
+      return t > cutoffMs;
+    };
+
     if (!refErr && Array.isArray(refRows)) {
-      for (const row of refRows) {
+      for (const row of refRows as any[]) {
         const refUid = row?.referred_user_id;
         if (!refUid) continue;
         const normalizedStatus = String(row.status || 'pending').trim().toLowerCase();
@@ -195,36 +327,46 @@ export async function fetchUserHistoricalReferralCount(
           normalizedStatus === 'approved' ||
           normalizedStatus === 'active'
         ) {
-          activeIds.add(refUid);
+          // For active referrals, credit by activation timestamp (updated_at fallback to created_at)
+          const relevantTs = row.updated_at || row.created_at;
+          if (isWithinCutoff(relevantTs)) {
+            activeIds.add(refUid);
+          } else {
+            // Track as seen outside window so legacy profiles fallback doesn't double-add as pending
+            expiredIds.add(refUid);
+          }
         } else if (normalizedStatus === 'expired' || normalizedStatus === 'rejected') {
           expiredIds.add(refUid);
         } else {
-          // Pending referrals MUST NEVER count as active/completed
-          pendingIds.add(refUid);
+          if (isWithinCutoff(row.created_at)) {
+            pendingIds.add(refUid);
+          } else {
+            expiredIds.add(refUid);
+          }
         }
       }
     }
 
-    // Remove any ID that already transitioned cleanly
     for (const id of activeIds) {
       pendingIds.delete(id);
     }
 
-    // Also include legacy referrals stored only via profiles.referred_by (counted as Pending only)
+    // 4. Include legacy referrals stored only via profiles.referred_by (counted as Pending only)
     try {
       const { data: legacyProfiles } = await supabase
         .from('profiles')
-        .select('id')
+        .select('id, created_at')
         .eq('referred_by', userId);
 
       if (Array.isArray(legacyProfiles)) {
-        for (const prof of legacyProfiles) {
+        for (const prof of legacyProfiles as any[]) {
           if (
             prof?.id &&
             prof.id !== userId &&
             !activeIds.has(prof.id) &&
             !pendingIds.has(prof.id) &&
-            !expiredIds.has(prof.id)
+            !expiredIds.has(prof.id) &&
+            isWithinCutoff(prof.created_at)
           ) {
             pendingIds.add(prof.id);
           }
@@ -236,13 +378,26 @@ export async function fetchUserHistoricalReferralCount(
 
     const activeCount = activeIds.size;
     const pendingCount = pendingIds.size;
-    // Pending referrals never count toward completed/active referrals
-    const totalCount = activeCount;
+    const qualifyingCount = countMode === 'all' ? activeCount + pendingCount : activeCount;
 
-    return { totalCount, activeCount, pendingCount };
+    return {
+      totalCount: qualifyingCount,
+      activeCount,
+      pendingCount,
+      qualifyingCount,
+      lastWithdrawAt,
+      cutoffAt,
+    };
   } catch (err) {
     console.error('Error counting historical referrals:', err);
-    return { totalCount: 0, activeCount: 0, pendingCount: 0 };
+    return {
+      totalCount: 0,
+      activeCount: 0,
+      pendingCount: 0,
+      qualifyingCount: 0,
+      lastWithdrawAt: null,
+      cutoffAt: null,
+    };
   }
 }
 
@@ -295,6 +450,7 @@ export async function loadWithdrawSettings(): Promise<WithdrawSettingsConfig> {
     // Fallback to top-level system_settings column if configured directly in DB
     if (!finalConfig.referral_requirement.enabled && directRequiredReferrals > 0) {
       finalConfig.referral_requirement = {
+        ...DEFAULT_REFERRAL_REQUIREMENT,
         enabled: true,
         required_count: Math.floor(directRequiredReferrals),
         count_mode: 'active',

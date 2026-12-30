@@ -37,6 +37,7 @@ const EMPTY_COUNTS: CountsByType = {
   microjob: { approved: 0, pending: 0 },
   dailyjob: { approved: 0, pending: 0 },
   all_jobs: { approved: 0, pending: 0 },
+  referral: { approved: 0, pending: 0 },
   any: { approved: 0, pending: 0 },
 };
 
@@ -76,7 +77,7 @@ export default function DailyTarget() {
     setLoading(true);
     try {
       const { dateStr, startISO, endISO } = getBdDayRangeISO();
-      const [loadedTargets, subsRes, microRes, dailyRes, claimsRes] = await Promise.all([
+      const [loadedTargets, subsRes, microRes, dailyRes, referralsRes, claimsRes] = await Promise.all([
         loadDailyTargetsConfig(),
         supabase
           .from('submissions')
@@ -97,6 +98,10 @@ export default function DailyTarget() {
           .gte('created_at', startISO)
           .lt('created_at', endISO),
         supabase
+          .from('referrals')
+          .select('referred_user_id, status, created_at, updated_at')
+          .eq('referrer_id', activeUserId),
+        supabase
           .from('daily_target_claims')
           .select('*')
           .eq('user_id', activeUserId)
@@ -113,6 +118,7 @@ export default function DailyTarget() {
         microjob: { approved: 0, pending: 0 },
         dailyjob: { approved: 0, pending: 0 },
         all_jobs: { approved: 0, pending: 0 },
+        referral: { approved: 0, pending: 0 },
         any: { approved: 0, pending: 0 },
       };
 
@@ -151,6 +157,39 @@ export default function DailyTarget() {
           nextCounts.any.pending += 1;
         }
       });
+
+      if (!referralsRes.error && Array.isArray(referralsRes.data)) {
+        const startMs = new Date(startISO).getTime();
+        const endMs = new Date(endISO).getTime();
+        const activeRefIdsToday = new Set<string>();
+        const pendingRefIdsToday = new Set<string>();
+
+        referralsRes.data.forEach((row: any) => {
+          const refUid = row?.referred_user_id;
+          if (!refUid) return;
+          const normalizedStatus = String(row.status || 'pending').trim().toLowerCase();
+
+          if (
+            normalizedStatus === 'completed' ||
+            normalizedStatus === 'approved' ||
+            normalizedStatus === 'active'
+          ) {
+            const ts = new Date(String(row.updated_at || row.created_at || '')).getTime();
+            if (!isNaN(ts) && ts >= startMs && ts < endMs) {
+              activeRefIdsToday.add(refUid);
+            }
+          } else if (normalizedStatus === 'pending' || normalizedStatus === '') {
+            const ts = new Date(String(row.created_at || '')).getTime();
+            if (!isNaN(ts) && ts >= startMs && ts < endMs) {
+              pendingRefIdsToday.add(refUid);
+            }
+          }
+        });
+
+        activeRefIdsToday.forEach((id) => pendingRefIdsToday.delete(id));
+        nextCounts.referral.approved = activeRefIdsToday.size;
+        nextCounts.referral.pending = pendingRefIdsToday.size;
+      }
 
       setCounts(nextCounts);
 
@@ -378,14 +417,18 @@ export default function DailyTarget() {
                     <div>
                       <h3 className="text-base font-black text-slate-900 dark:text-white leading-snug">{target.title}</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 font-bold mt-1">
-                        লক্ষ্য: আজকে {target.required_count}টি {meta.shortLabel} অ্যাপ্রুভ হতে হবে
+                        {target.task_type === 'referral'
+                          ? `লক্ষ্য: আজকে ${target.required_count}টি অ্যাক্টিভ রেফার হতে হবে`
+                          : `লক্ষ্য: আজকে ${target.required_count}টি ${meta.shortLabel} অ্যাপ্রুভ হতে হবে`}
                       </p>
                     </div>
 
                     {/* Progress bar */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-bold">
-                        <span className="text-slate-500 dark:text-slate-400">অগ্রগতি (Approved)</span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {target.task_type === 'referral' ? 'অগ্রগতি (Active)' : 'অগ্রগতি (Approved)'}
+                        </span>
                         <span className={isCompleted ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-900 dark:text-white font-black'}>
                           {Math.min(stats.approved, target.required_count)} / {target.required_count} ({progressPct}%)
                         </span>
@@ -402,7 +445,9 @@ export default function DailyTarget() {
                       </div>
                       {stats.pending > 0 && !isClaimed && (
                         <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
-                          ⏳ পেন্ডিং রিভিউ: {stats.pending}টি (অ্যাপ্রুভ হলেই যুক্ত হবে)
+                          {target.task_type === 'referral'
+                            ? `⏳ পেন্ডিং রেফার: ${stats.pending}টি (অ্যাক্টিভ হলেই যুক্ত হবে)`
+                            : `⏳ পেন্ডিং রিভিউ: ${stats.pending}টি (অ্যাপ্রুভ হলেই যুক্ত হবে)`}
                         </p>
                       )}
                     </div>
@@ -434,7 +479,7 @@ export default function DailyTarget() {
                         to={meta.route}
                         className="w-full py-3.5 rounded-2xl bg-slate-100 hover:bg-indigo-600 dark:bg-slate-950 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 hover:text-white text-xs font-black flex items-center justify-center gap-2 transition"
                       >
-                        কাজ জমা দিতে যান
+                        {target.task_type === 'referral' ? 'রেফার করতে যান' : 'কাজ জমা দিতে যান'}
                         <ArrowRight className="w-4 h-4" />
                       </Link>
                     )}

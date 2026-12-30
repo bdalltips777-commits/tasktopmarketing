@@ -94,7 +94,10 @@ export default function TargetsAndSpinAdmin({
     e.preventDefault();
     const reqCount = Math.max(1, Math.floor(Number(newTarget.required_count) || 1));
     const bonusAmt = Math.max(0.5, Number(newTarget.bonus_amount) || 5);
-    const autoTitle = `আজকে ${reqCount}টি ${TASK_TYPE_META[newTarget.task_type].shortLabel} সম্পন্ন`;
+    const autoTitle =
+      newTarget.task_type === 'referral'
+        ? `আজকে ${reqCount}টি অ্যাক্টিভ রেফার সম্পন্ন`
+        : `আজকে ${reqCount}টি ${TASK_TYPE_META[newTarget.task_type].shortLabel} সম্পন্ন`;
     const created: DailyTargetRule = {
       id: `target_${Date.now()}`,
       title: newTarget.title.trim() || autoTitle,
@@ -198,7 +201,7 @@ export default function TargetsAndSpinAdmin({
               Daily Target Controls (ডেইলি টার্গেট সেটিংস)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              একদিনে নির্দিষ্ট সংখ্যক জব বা জিমেইল কাজ অ্যাপ্রুভ হলে ইউজার বোনাস ক্লেইম করতে পারবে।
+              একদিনে নির্দিষ্ট সংখ্যক জব, জিমেইল কাজ বা অ্যাক্টিভ রেফার সম্পন্ন হলে ইউজার বোনাস ক্লেইম করতে পারবে।
             </p>
           </div>
 
@@ -253,7 +256,9 @@ export default function TargetsAndSpinAdmin({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                কয়টি কাজ অ্যাপ্রুভ হতে হবে?
+                {newTarget.task_type === 'referral'
+                  ? 'কয়টি অ্যাক্টিভ রেফার হতে হবে?'
+                  : 'কয়টি কাজ অ্যাপ্রুভ হতে হবে?'}
               </label>
               <input
                 type="number"
@@ -286,7 +291,11 @@ export default function TargetsAndSpinAdmin({
                 type="text"
                 value={newTarget.title}
                 onChange={(e) => setNewTarget((prev) => ({ ...prev, title: e.target.value }))}
-                placeholder="যেমন: আজকে ৩টি জিমেইল কাজ"
+                placeholder={
+                  newTarget.task_type === 'referral'
+                    ? 'যেমন: আজকে ৩টি রেফার সম্পন্ন'
+                    : 'যেমন: আজকে ৩টি জিমেইল কাজ'
+                }
                 className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white outline-none"
               />
             </div>

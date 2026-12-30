@@ -20,6 +20,8 @@ import {
   getAllowedAmountsForMethod,
   getFeeForAmount,
   fetchUserHistoricalReferralCount,
+  getReferralPeriodLabel,
+  UserReferralCountResult,
 } from '../lib/withdrawConfig';
 
 export function getWithdrawalFee(amount: number): number {
@@ -50,11 +52,14 @@ export default function Withdraw() {
   const [latestVerifyRequest, setLatestVerifyRequest] = useState<any | null>(null);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
 
-  const [referralStats, setReferralStats] = useState<{
-    totalCount: number;
-    activeCount: number;
-    pendingCount: number;
-  }>({ totalCount: 0, activeCount: 0, pendingCount: 0 });
+  const [referralStats, setReferralStats] = useState<UserReferralCountResult>({
+    totalCount: 0,
+    activeCount: 0,
+    pendingCount: 0,
+    qualifyingCount: 0,
+    lastWithdrawAt: null,
+    cutoffAt: null,
+  });
   const [showReferralModal, setShowReferralModal] = useState(false);
 
   const showToast = (type: 'error' | 'success', message: string) => {
@@ -114,7 +119,7 @@ export default function Withdraw() {
         if (activeUserId) {
           const [, refCounts] = await Promise.all([
             fetchLatestVerificationRequest(activeUserId),
-            fetchUserHistoricalReferralCount(activeUserId, cfg.referral_requirement?.count_mode || 'active'),
+            fetchUserHistoricalReferralCount(activeUserId, cfg.referral_requirement),
           ]);
           setReferralStats(refCounts);
         }
@@ -237,17 +242,16 @@ export default function Withdraw() {
         return;
       }
 
-      // 4. Check Admin Active Referral Requirement (Pending referrals NEVER count as Active)
-      const counts = await fetchUserHistoricalReferralCount(
-        activeUserId,
-        latestSettings.referral_requirement?.count_mode || 'active'
-      );
+      // 4. Check Admin Referral Requirement (respects lifetime, weekly, monthly, custom days, and reset-after-withdraw)
+      const refReq = latestSettings.referral_requirement;
+      const counts = await fetchUserHistoricalReferralCount(activeUserId, refReq);
       setReferralStats(counts);
 
-      const refReq = latestSettings.referral_requirement;
       if (refReq?.enabled && refReq.required_count > 0) {
-        if (counts.activeCount < refReq.required_count) {
-          const msg = `উইথড্র করতে কমপক্ষে ${refReq.required_count}টি সফল (Active) রেফার প্রয়োজন। আপনার Active রেফার: ${counts.activeCount}টি (Pending: ${counts.pendingCount}টি — পেন্ডিং রেফার Active হিসেবে গণনা হয় না)।`;
+        const periodLabel = getReferralPeriodLabel(refReq);
+        const typeLabel = refReq.count_mode === 'all' ? 'মোট (Active + Pending)' : 'সফল (Active)';
+        if (counts.qualifyingCount < refReq.required_count) {
+          const msg = `উইথড্র করতে কমপক্ষে ${refReq.required_count}টি ${typeLabel} রেফার প্রয়োজন (${periodLabel})। আপনার গণনাযোগ্য রেফার: ${counts.qualifyingCount}টি (Active: ${counts.activeCount}টি, Pending: ${counts.pendingCount}টি)।`;
           setShowReferralModal(true);
           setError(msg);
           showToast('error', msg);
@@ -641,18 +645,28 @@ export default function Withdraw() {
             </div>
 
             {(() => {
-              const required = withdrawSettings.referral_requirement?.required_count || 1;
+              const refReq = withdrawSettings.referral_requirement;
+              const required = refReq?.required_count || 1;
+              const isAllMode = refReq?.count_mode === 'all';
+              const periodLabel = getReferralPeriodLabel(refReq);
+              const qualifyingCurrent = referralStats.qualifyingCount;
               const activeCurrent = referralStats.activeCount;
               const pendingCurrent = referralStats.pendingCount;
-              const remaining = Math.max(0, required - activeCurrent);
-              const pct = Math.min(100, Math.round((activeCurrent / required) * 100));
+              const remaining = Math.max(0, required - qualifyingCurrent);
+              const pct = Math.min(100, Math.round((qualifyingCurrent / required) * 100));
 
               return (
                 <div className="space-y-4">
                   <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="text-slate-600 dark:text-slate-400 font-bold">
+                        গণনার নিয়ম (Period)
+                      </span>
+                      <span className="text-indigo-600 dark:text-indigo-300 font-black text-right">{periodLabel}</span>
+                    </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-600 dark:text-slate-400 font-bold">
-                        প্রয়োজনীয় সফল (Active) রেফার
+                        প্রয়োজনীয় {isAllMode ? 'রেফার (Active + Pending)' : 'সফল (Active) রেফার'}
                       </span>
                       <span className="text-cyan-700 dark:text-cyan-300 font-black">{required} টি</span>
                     </div>
@@ -668,6 +682,14 @@ export default function Withdraw() {
                       </span>
                       <span className="text-amber-600 dark:text-amber-400 font-black">{pendingCurrent} টি</span>
                     </div>
+                    {referralStats.lastWithdrawAt && (refReq?.reset_on_withdraw || refReq?.period_mode === 'per_withdraw') && (
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200 dark:border-slate-800">
+                        <span className="text-slate-500 font-bold">সর্বশেষ উইথড্র:</span>
+                        <span className="text-slate-600 dark:text-slate-300 font-mono">
+                          {new Date(referralStats.lastWithdrawAt).toLocaleString('bn-BD')}
+                        </span>
+                      </div>
+                    )}
                     <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 rounded-full transition-all"
@@ -675,13 +697,13 @@ export default function Withdraw() {
                       />
                     </div>
                     <p className="text-xs font-bold text-amber-700 dark:text-amber-300 text-center">
-                      উইথড্র দিতে আরও {remaining} টি সফল (Active) রেফার প্রয়োজন!
+                      উইথড্র দিতে আরও {remaining} টি {isAllMode ? 'রেফার' : 'সফল (Active) রেফার'} প্রয়োজন!
                     </p>
                   </div>
 
-                  {pendingCurrent > 0 && (
+                  {!isAllMode && pendingCurrent > 0 && (
                     <div className="bg-amber-500/10 border border-amber-400/40 dark:border-amber-500/25 rounded-xl p-3 text-xs font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
-                      আপনার <span className="text-amber-700 dark:text-amber-300 font-black">{pendingCurrent} টি</span> পেন্ডিং রেফার রয়েছে (পেন্ডিং রেফার Active হিসেবে গণনা হয় না)। তারা জিমেইল (Gmail) কাজ এপ্রুভ করালেই সফল (Active) রেফার হিসেবে গণনা হবে।
+                      আপনার <span className="text-amber-700 dark:text-amber-300 font-black">{pendingCurrent} টি</span> পেন্ডিং রেফার রয়েছে (পেন্ডিং রেফার Active হিসেবে গণনা হয় না)। তাদের কাজ এপ্রুভ হলেই সফল (Active) রেফার হিসেবে গণনা হবে।
                     </div>
                   )}
 
